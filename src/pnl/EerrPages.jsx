@@ -4,9 +4,8 @@ import { PageFrame } from './layout'
 import { Panel, Kpi, Empty, Statement, Aviso } from './ui'
 import { MensualChart, COLORS } from './charts'
 import { PanelDetalle } from './tables'
-import { MultiSelect } from './filters'
 import { AREAS_NEGOCIO, emptyParts, lineaArea, esAreaNegocio } from './measures'
-import { clp, pct } from './format'
+import { clp, pct, notaPrestado } from './format'
 
 /** Suma las líneas de las áreas seleccionadas (todas si no hay selección). */
 function sumarAreas(estado, seleccion) {
@@ -20,18 +19,22 @@ function sumarAreas(estado, seleccion) {
   return total
 }
 
-/** Nota cuando el presupuesto no cubre todo el período. */
+/** Nota sobre qué presupuesto se usa y qué parte del período cubre. */
 function NotaPresupuesto({ years, cmpYears }) {
+  const { engine } = usePnl()
   if (!cmpYears.length)
-    return <Aviso>No hay presupuesto cargado para este período, por eso no se muestran presupuesto ni desviación.</Aviso>
-  if (!years.length || years.some((y) => !cmpYears.includes(y)))
-    return <Aviso>Presupuesto y desviación consideran solo {cmpYears.join(', ')} (únicos años con presupuesto).</Aviso>
-  return null
+    return <Aviso>No hay presupuesto para este período, por eso no se muestran presupuesto ni desviación.</Aviso>
+  const parcial = !years.length || years.some((y) => !cmpYears.includes(y))
+  const texto = [
+    parcial ? `Presupuesto y desviación consideran solo ${cmpYears.join(', ')}.` : '',
+    notaPrestado(engine.pptoPrestado, cmpYears),
+  ].join(' ').trim()
+  return texto ? <Aviso>{texto}</Aviso> : null
 }
 
 export function EerrArea() {
   const { engine } = usePnl()
-  const { filters, patch } = usePageFilters('eerr-area')
+  const { filters } = usePageFilters('eerr-area')
   const areas = filters.areas.filter(esAreaNegocio)
   const cmpYears = engine.comparableYears(filters.years)
 
@@ -51,7 +54,10 @@ export function EerrArea() {
   )
 
   // El presupuesto solo se muestra si las áreas elegidas tienen alguno.
-  const showPpto = !!cmp && !!(cmp.pVentas || cmp.pDirecto || cmp.pIndirecto)
+  // El presupuesto no está desagregado por alias de cuenta.
+  const porAlias = filters.aliases.length > 0
+  const showPpto = !porAlias && !!cmp && !!(cmp.pVentas || cmp.pDirecto || cmp.pIndirecto)
+  const filtroGasto = porAlias || filters.tipos.length > 0
   const fila = (label, key, pKey, extra) => ({
     label,
     real: real[key],
@@ -81,14 +87,13 @@ export function EerrArea() {
   )
 
   const nombres = areas.length ? areas : AREAS_NEGOCIO.map((a) => a.nombre)
-  const opciones = (arr) => arr.map((a) => ({ value: a, label: a }))
 
   return (
     <PageFrame
       page="eerr-area"
       title="Estado de resultado por área"
       description={areas.length ? areas.join(' · ') : 'Las 6 áreas de negocio'}
-      fields={['year', 'month', 'area', 'vista']}
+      fields={['year', 'month', 'area', 'tipo', 'alias', 'vista']}
       soloAreasNegocio
     >
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
@@ -98,8 +103,19 @@ export function EerrArea() {
         <Kpi title="Gasto total del área" value={real.directo + real.indirecto} tone="text-txt-primary" detail={`Indirecto ${clp(real.indirecto)}`} />
       </div>
 
-      <NotaPresupuesto years={filters.years} cmpYears={cmpYears} />
-      {cmpYears.length > 0 && !showPpto && <Aviso>Las áreas seleccionadas no tienen presupuesto cargado.</Aviso>}
+      {filtroGasto && (
+        <Aviso tone="warn">
+          Filtro de gasto activo: las ventas se mantienen y las utilidades descuentan solo el gasto seleccionado.
+        </Aviso>
+      )}
+      {porAlias ? (
+        <Aviso>El presupuesto no está separado por alias, por eso se oculta mientras ese filtro esté activo.</Aviso>
+      ) : (
+        <>
+          <NotaPresupuesto years={filters.years} cmpYears={cmpYears} />
+          {cmpYears.length > 0 && !showPpto && <Aviso>La selección no tiene presupuesto cargado.</Aviso>}
+        </>
+      )}
 
       <Panel title="Estado de resultado" subtitle={showPpto ? 'Desviación positiva = favorable' : undefined}>
         {mensual.length || showPpto ? <Statement rows={rows} base={real.ventas} showPpto={showPpto} /> : <Empty />}
@@ -111,29 +127,8 @@ export function EerrArea() {
 
       <PanelDetalle
         title="Detalle del área"
-        params={{ ...paramsDetalle({ ...filters, areas: nombres }), tp: 'all' }}
-      >
-        <div className="flex flex-wrap items-end gap-3 mb-4 pb-4 border-b border-border">
-          <MultiSelect
-            label="Tipo de gasto"
-            allLabel="Todos"
-            options={opciones(engine.tiposGasto)}
-            value={filters.tipos}
-            onChange={(tipos) => patch({ tipos })}
-          />
-          <MultiSelect
-            label="Alias de cuenta"
-            allLabel="Todos"
-            options={opciones(engine.aliases)}
-            value={filters.aliases}
-            onChange={(aliases) => patch({ aliases })}
-            searchable
-          />
-          <p className="text-txt-secondary text-xs pb-2">
-            Estos dos filtros solo afectan al detalle; al usarlos se ocultan las ventas (no tienen tipo de gasto).
-          </p>
-        </div>
-      </PanelDetalle>
+        params={{ ...paramsDetalle({ ...filters, areas: nombres }), tp: 'all', soloGasto: 1 }}
+      />
     </PageFrame>
   )
 }

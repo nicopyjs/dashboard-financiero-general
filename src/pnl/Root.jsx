@@ -54,7 +54,7 @@ function Shell() {
 
   const current = route in PAGES ? route : ''
   const Page = PAGES[current]
-  const presupuesto = engine.pptoYears.join(', ')
+  const presupuesto = engine.pptoPropios.join(', ')
   return (
     <div className="min-h-screen flex flex-col">
       <NavBar route={current} />

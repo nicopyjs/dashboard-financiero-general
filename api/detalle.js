@@ -27,6 +27,7 @@ const SORTS = {
  *   year, month, area, tg, cls, alias = listas separadas por "|"
  *   vista  = Financiero | Económico
  *   tp     = gasto | ganancia | all   (default: gasto en comprobante, all en el resto)
+ *   soloGasto = 1: tg, cls y alias filtran solo gastos (los ingresos se mantienen)
  *   solo lineas: q (texto), sort, dir (asc|desc), page (desde 0), size
  */
 export default async function handler(req, res) {
@@ -44,6 +45,7 @@ export default async function handler(req, res) {
     const wantAlias = new Set(list(q.alias).map(fold))
     const economico = fold(q.vista) === 'economico'
     const tp = q.tp ?? (mode === 'comprobante' ? 'gasto' : 'all')
+    const soloGasto = q.soloGasto === '1'
     const search = mode === 'lineas' ? fold(q.q) : ''
 
     const name = (arr, i) => (i >= 0 ? arr[i] : '')
@@ -58,9 +60,11 @@ export default async function handler(req, res) {
       if (tp === 'ganancia' && l.tp !== 0) continue
       if (economico && l.flags & 1) continue
       if (wantArea.size && !wantArea.has(fold(name(areas, l.area)))) continue
-      if (wantTg.size && !wantTg.has(fold(name(tiposGasto, l.tg)))) continue
-      if (wantCls.size && !wantCls.has(fold(name(clasifs, l.cls)))) continue
-      if (wantAlias.size && !wantAlias.has(fold(name(aliases, l.alias)))) continue
+      if (l.tp === 1 || !soloGasto) {
+        if (wantTg.size && !wantTg.has(fold(name(tiposGasto, l.tg)))) continue
+        if (wantCls.size && !wantCls.has(fold(name(clasifs, l.cls)))) continue
+        if (wantAlias.size && !wantAlias.has(fold(name(aliases, l.alias)))) continue
+      }
 
       const area = name(areas, l.area)
       const tg = name(tiposGasto, l.tg)

@@ -199,8 +199,27 @@ export function createEngine(data) {
     return f === 'gasto directo' ? 'dir' : f === 'gasto indirecto' ? 'ind' : f === 'gasto administrativo' ? 'adm' : ''
   })
 
-  const pptoYears = new Set([...ppto.ganancias, ...ppto.gastos].map((r) => r[0]))
   const realYears = new Set(cube.map((r) => r[0]))
+
+  // Los años posteriores al último presupuesto se comparan contra ese mismo
+  // presupuesto, mes a mes y solo hasta el último mes con movimientos.
+  const propios = new Set([...ppto.ganancias, ...ppto.gastos].map((r) => r[0]))
+  const base = propios.size ? Math.max(...propios) : null
+  const pptoPrestado = {}
+  const pptoGanancias = [...ppto.ganancias]
+  const pptoGastos = [...ppto.gastos]
+  for (const y of realYears) {
+    if (base == null || y <= base) continue
+    let hasta = 0
+    for (const r of cube) if (r[0] === y && r[1] > hasta) hasta = r[1]
+    pptoPrestado[y] = { base, hasta }
+    const copiar = (origen, destino) => {
+      for (const r of origen) if (r[0] === base && r[1] <= hasta) destino.push([y, ...r.slice(1)])
+    }
+    copiar(ppto.ganancias, pptoGanancias)
+    copiar(ppto.gastos, pptoGastos)
+  }
+  const pptoYears = new Set([...propios, ...Object.keys(pptoPrestado).map(Number)])
 
   const idsFor = (list, arr) => {
     if (!list?.length) return null
@@ -219,6 +238,8 @@ export function createEngine(data) {
       clasifs: idsFor(filters.clasifs, dict.clasifs),
       aliases: idsFor(filters.aliases, dict.aliases),
       economico: fold(filters.vista) === 'economico',
+      // Tipo, clasificación y alias filtran solo los gastos; las ventas se mantienen.
+      soloGasto: !!filters.soloGasto,
     }
   }
 
@@ -256,9 +277,11 @@ export function createEngine(data) {
     for (const [y, m, area, tp, tg, cls, alias, flags, monto] of cube) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
-      if (f.tipos && !f.tipos.has(tg)) continue
-      if (f.clasifs && !f.clasifs.has(cls)) continue
-      if (f.aliases && !f.aliases.has(alias)) continue
+      if (tp === 1 || !f.soloGasto) {
+        if (f.tipos && !f.tipos.has(tg)) continue
+        if (f.clasifs && !f.clasifs.has(cls)) continue
+        if (f.aliases && !f.aliases.has(alias)) continue
+      }
       if (f.economico && flags & 1) continue
 
       const p = bucket(y, m, area, tg, cls)
@@ -273,17 +296,18 @@ export function createEngine(data) {
       if (kind) p[kind] += monto
       if (kind === 'dir' && aliasKind[alias] === 'mat') p.mat += monto
       if (kind === 'ind' && aliasKind[alias] === 'moInd') p.moInd += monto
-      if (flags & 2) p.moDir += monto
+      // Solo la parte directa: va como "de lo cual" bajo Gasto directo.
+      if (kind === 'dir' && flags & 2) p.moDir += monto
     }
 
     // Presupuesto de ganancias: sin relación con tipo de gasto, clasificación ni vista.
-    for (const [y, m, area, monto] of ppto.ganancias) {
+    for (const [y, m, area, monto] of pptoGanancias) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
       bucket(y, m, area, -1, -1).pG += monto
     }
     // Presupuesto de gastos: no tiene alias (el filtro de alias no lo afecta).
-    for (const [y, m, area, tg, cls, monto] of ppto.gastos) {
+    for (const [y, m, area, tg, cls, monto] of pptoGastos) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
       if (f.tipos && !f.tipos.has(tg)) continue
@@ -303,9 +327,11 @@ export function createEngine(data) {
     return rows[0] ?? { ...derive(emptyParts()), _parts: emptyParts() }
   }
 
-  // El estado de resultado nunca se filtra por tipo, clasificación o alias:
-  // esos filtros dejarían las ventas fuera y falsearían la utilidad.
-  const baseEstado = ({ years, months, vista } = {}) => ({ years, months, vista })
+  // En el estado de resultado, tipo, clasificación y alias solo filtran gastos:
+  // filtrar las ventas falsearía la utilidad.
+  const baseEstado = ({ years, months, vista, tipos, clasifs, aliases } = {}) => ({
+    years, months, vista, tipos, clasifs, aliases, soloGasto: true,
+  })
 
   /** Estado de resultado del período. */
   function estado(filters) {
@@ -380,6 +406,8 @@ export function createEngine(data) {
     years,
     latestYear: realYears.size ? Math.max(...realYears) : years.at(-1),
     pptoYears: [...pptoYears].sort(),
+    pptoPropios: [...propios].sort(),
+    pptoPrestado,
     // Primero las áreas de negocio (en su orden), luego las generales.
     areas: [
       ...AREAS_NEGOCIO.map((a) => a.nombre),

@@ -57,16 +57,18 @@ export function Egresos() {
     }
   }, [engine, filters])
 
-  const { detalle, cmp } = usePeriodoComparable(filters.years)
+  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters.years)
 
   return (
     <PageFrame page="egresos" title="Egresos" description="Gasto real contra presupuesto" fields={FIELDS}>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Kpi title="Gasto real" value={total.gastoReal} highlight />
-        <Kpi title="Presupuesto gastos" value={total.pptoGastos || null} detail={cmp.length ? `Año ${cmp.join(', ')}` : 'Sin presupuesto'} />
+        <Kpi title="Presupuesto gastos" value={total.pptoGastos || null} detail={etiqueta ?? 'Sin presupuesto'} />
         <Kpi title="Desviación gasto" value={total.desviacionGasto} tone={toneGasto(total.pctDesviacionGasto)} detail={total.desviacionGasto == null ? detalle : 'Positiva = se gastó más de lo presupuestado'} />
         <Kpi title="% desviación" value={total.pctDesviacionGasto} format={pct} tone={toneGasto(total.pctDesviacionGasto)} />
       </div>
+
+      {prestado && <Aviso>{prestado}</Aviso>}
 
       <Panel title="Gasto por mes" subtitle="Barras: gasto real · Línea: presupuesto">
         <ComboMensual rows={monthly} realKey="gastoReal" pptoKey="pptoGastos" realLabel="Gasto" color={COLORS.gasto} />
@@ -140,7 +142,7 @@ export function EgresosDetalle() {
     }),
     [rows]
   )
-  const { cmp } = usePeriodoComparable(filters.years)
+  const { nota } = usePeriodoComparable(filters.years)
 
   return (
     <PageFrame page="egresos-detalle" title="Detalle de egresos" description="Del área al comprobante" fields={FIELDS}>
@@ -151,7 +153,7 @@ export function EgresosDetalle() {
           mayor monto. Los totales están completos.
         </Aviso>
       )}
-      {cmp.length > 0 && <Aviso>La desviación considera solo los años con presupuesto ({cmp.join(', ')}).</Aviso>}
+      {nota && <Aviso>{nota}</Aviso>}
       <Panel
         title="Por área, tipo y clasificación"
         subtitle={detalle.loading ? 'Cargando comprobantes…' : 'Despliega una clasificación para ver sus comprobantes con fecha'}

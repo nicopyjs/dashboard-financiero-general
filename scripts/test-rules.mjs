@@ -97,7 +97,12 @@ assert.equal(byArea.find((r) => r.area === 'General Empresa').gastoAdministrativ
 assert.equal(e.totals({ years: [2024] }).desviacionGasto, null)
 // la desviación solo compara años con presupuesto
 const conExtra = createEngine({ ...data, cube: [...data.cube, [2026, 1, 0, 0, -1, -1, 2, 0, 5000]] })
-assert.equal(conExtra.totals({}).desviacionVenta, 300)
+// un año posterior sin presupuesto usa el último, solo hasta su último mes con datos
+assert.deepEqual(conExtra.pptoPrestado[2026], { base: 2025, hasta: 1 })
+assert.equal(conExtra.totals({ years: [2026] }).pptoIngresos, 900)
+assert.equal(conExtra.totals({ years: [2026] }).desviacionVenta, 4100)
+assert.equal(conExtra.totals({ years: [2025] }).desviacionVenta, 300)
+assert.equal(conExtra.totals({ years: [2024] }).desviacionVenta, null)
 
 // --- estado de resultado por área ---
 const e2 = createEngine({
@@ -121,6 +126,9 @@ assert.equal(es.sinCentro.neto, -7)
 assert.equal(es.resultado, 673)
 // cuadra con ingresos - gastos contables
 assert.equal(es.resultado, e2.totals({}).utilidadReal)
-// los filtros de tipo de gasto no alteran el estado de resultado
-assert.equal(e2.estado({ tipos: ['Gasto Directo'] }).resultado, 673)
+// en el estado de resultado el tipo de gasto filtra solo gastos: las ventas se mantienen
+const soloDir = e2.estado({ tipos: ['Gasto Directo'] })
+assert.equal(soloDir.total.ventas, 1280)
+assert.equal(soloDir.total.directo, -400)
+assert.equal(soloDir.total.indirecto, 0)
 console.log('OK: reglas y medidas')

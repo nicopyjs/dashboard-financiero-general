@@ -13,6 +13,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { Empty } from './ui'
+import { usePnl } from './PnlProvider'
 import { clp, compacto, etiquetaMes, MES_CORTO } from './format'
 
 // Los colores viven en index.css: cambian solos entre modo claro y oscuro.
@@ -120,6 +121,7 @@ export function MensualChart({ rows, series }) {
 
 /** Una barra por año (real) y una línea por año con presupuesto, mes a mes. */
 export function ComboMensual({ rows, realKey, pptoKey, realLabel, color }) {
+  const prestado = usePnl().engine.pptoPrestado
   const { data, realYears, pptoYears } = useMemo(() => {
     const years = [...new Set(rows.map((r) => r.year))].sort((a, b) => a - b)
     const data = MES_CORTO.map((mes, i) => {
@@ -159,7 +161,8 @@ export function ComboMensual({ rows, realKey, pptoKey, realLabel, color }) {
             key={`line-${y}`}
             type="monotone"
             dataKey={`ppto${y}`}
-            name={`Presupuesto ${y}`}
+            name={prestado[y] ? `Presupuesto ${prestado[y].base} (para ${y})` : `Presupuesto ${y}`}
+            strokeDasharray={prestado[y] ? '6 4' : undefined}
             stroke={COLORS.ppto}
             strokeWidth={2}
             dot={{ r: 4, fill: COLORS.ppto }}

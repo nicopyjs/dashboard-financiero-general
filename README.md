@@ -64,4 +64,5 @@ node scripts/validate.mjs      # compara contra scripts/baseline.mjs (local, no 
 - Excepción fijada en `rules.js` (`TIPO_POR_CUENTA`): Plataformas digitales (`4510301020`) es Gasto
   Indirecto aunque la hoja del plan diga Directo. Power BI sigue leyendo la hoja.
 - El presupuesto de ganancias no depende de tipo de gasto ni de clasificación.
-- Las desviaciones comparan solo los años que tienen presupuesto cargado.
+- Los años posteriores al último presupuesto cargado (hoy 2026) se comparan con ese presupuesto
+  (2025), mes a mes y hasta el último mes con movimientos. Antes de 2025 no hay desviación.

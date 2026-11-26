@@ -211,6 +211,16 @@ export function FilterBar({ page, fields, soloAreasNegocio = false }) {
           searchable
         />
       )}
+      {has('alias') && (
+        <MultiSelect
+          label="Alias de cuenta"
+          allLabel="Todos los alias"
+          options={lista(engine.aliases)}
+          value={filters.aliases}
+          onChange={(aliases) => patch({ aliases })}
+          searchable
+        />
+      )}
       {has('vista') && <Provisiones value={filters.vista} onChange={(vista) => patch({ vista })} />}
       {modified && (
         <button type="button" onClick={reset} className="btn h-[34px]">

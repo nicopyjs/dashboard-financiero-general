@@ -4,7 +4,7 @@ import { PageFrame } from './layout'
 import { Panel, Kpi, TreeTable, signo, Aviso } from './ui'
 import { ComboMensual, BarrasH, COLORS } from './charts'
 import { PanelDetalle } from './tables'
-import { clp, pct } from './format'
+import { clp, pct, notaPrestado } from './format'
 
 const FIELDS = ['year', 'month', 'area', 'vista']
 
@@ -13,7 +13,15 @@ export function usePeriodoComparable(years) {
   const { engine } = usePnl()
   const cmp = engine.comparableYears(years)
   if (!cmp.length) return { detalle: 'Sin presupuesto para este período', cmp }
-  return { detalle: `Compara ${cmp.join(', ')} contra su presupuesto`, cmp }
+  const usados = [...new Set(cmp.map((y) => engine.pptoPrestado[y]?.base ?? y))].join(', ')
+  const prestado = notaPrestado(engine.pptoPrestado, cmp)
+  return {
+    detalle: `Compara ${cmp.join(', ')} con el presupuesto ${usados}`,
+    etiqueta: `Presupuesto ${usados}`,
+    prestado,
+    nota: [`La desviación considera ${cmp.join(', ')}.`, prestado].join(' ').trim(),
+    cmp,
+  }
 }
 
 export function Ingresos() {
@@ -30,16 +38,18 @@ export function Ingresos() {
         .sort((a, b) => b.ventasNeto - a.ventasNeto),
     [engine, filters]
   )
-  const { detalle, cmp } = usePeriodoComparable(filters.years)
+  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters.years)
 
   return (
     <PageFrame page="ingresos" title="Ingresos" description="Ventas netas contra presupuesto" fields={FIELDS}>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Kpi title="Ventas netas" value={total.ventasNeto} highlight />
-        <Kpi title="Presupuesto ingresos" value={total.pptoIngresos || null} detail={cmp.length ? `Año ${cmp.join(', ')}` : 'Sin presupuesto'} />
+        <Kpi title="Presupuesto ingresos" value={total.pptoIngresos || null} detail={etiqueta ?? 'Sin presupuesto'} />
         <Kpi title="Desviación ventas" value={total.desviacionVenta} signed detail={detalle} />
         <Kpi title="% desviación" value={total.pctDesviacionIngreso} format={pct} signed />
       </div>
+
+      {prestado && <Aviso>{prestado}</Aviso>}
 
       <Panel title="Ventas netas por mes" subtitle="Barras: ventas reales · Línea: presupuesto">
         <ComboMensual rows={monthly} realKey="ventasNeto" pptoKey="pptoIngresos" realLabel="Ventas" color={COLORS.ventas} />
@@ -77,11 +87,11 @@ export function IngresosDetalle() {
     ],
     []
   )
-  const { cmp } = usePeriodoComparable(filters.years)
+  const { nota } = usePeriodoComparable(filters.years)
 
   return (
     <PageFrame page="ingresos-detalle" title="Detalle de ingresos" description="Por área, por mes y movimiento a movimiento" fields={FIELDS}>
-      {cmp.length > 0 && <Aviso>La desviación considera solo los años con presupuesto ({cmp.join(', ')}).</Aviso>}
+      {nota && <Aviso>{nota}</Aviso>}
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-start">
         <Panel title="Por área">
           <TreeTable rows={byArea} levels={levelsArea} columns={ingresosColumns} />

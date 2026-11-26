@@ -38,6 +38,18 @@ export function etiquetaMes(rows) {
   return (r) => (multi ? `${MES_CORTO[r.month - 1]} ${String(r.year).slice(2)}` : MES_CORTO[r.month - 1])
 }
 
+/** Explica qué presupuesto usan los años que no tienen uno propio. */
+export function notaPrestado(prestado, cmpYears) {
+  return cmpYears
+    .filter((y) => prestado[y])
+    .map((y) => {
+      const { base, hasta } = prestado[y]
+      const rango = hasta === 1 ? 'enero' : `enero a ${MESES[hasta - 1].toLowerCase()}`
+      return `${y} se compara con el presupuesto ${base} (${rango}; el último mes puede estar incompleto).`
+    })
+    .join(' ')
+}
+
 /** Descripción legible del período filtrado. */
 export function periodo({ years, months }) {
   const a = years.length ? [...years].sort().join(', ') : 'Todos los años'
