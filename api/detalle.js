@@ -2,6 +2,7 @@ import { loadModel } from './_lib/model.js'
 import { fold } from './_lib/rules.js'
 
 const MAX_ROWS = 3000
+const MAX_PAGE = 10000
 
 const list = (v) =>
   String(v ?? '')
@@ -9,19 +10,29 @@ const list = (v) =>
     .map((s) => s.trim())
     .filter(Boolean)
 
+const SORTS = {
+  fecha: (a, b) => a.fecha.localeCompare(b.fecha),
+  monto: (a, b) => a.monto - b.monto,
+  centro: (a, b) => a.centro.localeCompare(b.centro, 'es'),
+  cuenta: (a, b) => a.cuenta.localeCompare(b.cuenta, 'es'),
+  comprobante: (a, b) => a.comprobante.localeCompare(b.comprobante, 'es', { numeric: true }),
+}
+
 /**
- * Drill-down a nivel de comprobante / cuenta.
+ * Drill-down sobre las líneas contables.
  * Query:
- *   mode   = comprobante (Detalle Egresos) | eerr (Estado de resultados por área)
- *   year, month  = listas separadas por "|"
- *   area, tg, cls, alias = nombres separados por "|"
+ *   mode   = comprobante (árbol de Detalle egresos)
+ *          | cuenta (agrupado por centro y cuenta)
+ *          | lineas (movimientos uno a uno, paginados)
+ *   year, month, area, tg, cls, alias = listas separadas por "|"
  *   vista  = Financiero | Económico
- *   tp     = gasto | ganancia | all   (default según modo)
+ *   tp     = gasto | ganancia | all   (default: gasto en comprobante, all en el resto)
+ *   solo lineas: q (texto), sort, dir (asc|desc), page (desde 0), size
  */
 export default async function handler(req, res) {
   try {
     const q = req.query ?? Object.fromEntries(new URL(req.url, 'http://x').searchParams)
-    const mode = q.mode === 'eerr' ? 'eerr' : 'comprobante'
+    const mode = ['cuenta', 'lineas'].includes(q.mode) ? q.mode : 'comprobante'
     const m = await loadModel()
     const { areas, tiposGasto, clasifs, aliases } = m.dict
 
@@ -33,9 +44,12 @@ export default async function handler(req, res) {
     const wantAlias = new Set(list(q.alias).map(fold))
     const economico = fold(q.vista) === 'economico'
     const tp = q.tp ?? (mode === 'comprobante' ? 'gasto' : 'all')
+    const search = mode === 'lineas' ? fold(q.q) : ''
 
     const name = (arr, i) => (i >= 0 ? arr[i] : '')
     const groups = new Map()
+    const rows = []
+    let suma = 0
 
     for (const l of m.lines) {
       if (years.size && !years.has(l.y)) continue
@@ -53,30 +67,58 @@ export default async function handler(req, res) {
       const cls = name(clasifs, l.cls)
       const alias = name(aliases, l.alias)
 
+      if (mode === 'lineas') {
+        const comprobante = `${l.tipoDoc} ${l.numero}`
+        if (search && !fold(`${comprobante} ${l.glosa} ${l.centro} ${l.cuenta} ${alias} ${area}`).includes(search)) continue
+        suma += l.monto
+        rows.push({
+          fecha: l.date,
+          comprobante,
+          area,
+          centro: l.centro,
+          cuenta: l.cuenta,
+          codigoCuenta: l.codigoCuenta,
+          alias,
+          tipoGasto: tg,
+          glosa: l.glosa,
+          monto: l.monto,
+        })
+        continue
+      }
+
+      suma += l.monto
       const key =
-        mode === 'eerr'
+        mode === 'cuenta'
           ? `${tg}|${alias}|${l.centro}|${l.cuenta}`
           : `${l.y}|${l.m}|${area}|${tg}|${cls}|${l.info}`
       let g = groups.get(key)
       if (!g) {
         g =
-          mode === 'eerr'
-            ? { tipoGasto: tg, alias, centro: l.centro, cuenta: l.cuenta, monto: 0 }
+          mode === 'cuenta'
+            ? { tipoGasto: tg, alias, centro: l.centro, cuenta: l.cuenta, fecha: l.date, movimientos: 0, monto: 0 }
             : { year: l.y, month: l.m, area, tipoGasto: tg, clasif: cls, comprobante: l.info, fecha: l.date, monto: 0 }
         groups.set(key, g)
       }
       g.monto += l.monto
-      if (mode === 'comprobante' && l.date > g.fecha) g.fecha = l.date
+      if (mode === 'cuenta') g.movimientos++
+      if (l.date > g.fecha) g.fecha = l.date
     }
 
-    const rows = [...groups.values()].sort((a, b) => Math.abs(b.monto) - Math.abs(a.monto))
+    let out
+    if (mode === 'lineas') {
+      const cmp = SORTS[q.sort] ?? SORTS.fecha
+      const sign = q.dir === 'asc' ? 1 : -1
+      rows.sort((a, b) => sign * cmp(a, b) || Math.abs(b.monto) - Math.abs(a.monto))
+      const size = Math.min(MAX_PAGE, Math.max(1, Number(q.size) || 50))
+      const page = Math.max(0, Number(q.page) || 0)
+      out = { total: rows.length, page, size, rows: rows.slice(page * size, (page + 1) * size) }
+    } else {
+      const all = [...groups.values()].sort((a, b) => Math.abs(b.monto) - Math.abs(a.monto))
+      out = { total: all.length, truncated: all.length > MAX_ROWS, rows: all.slice(0, MAX_ROWS) }
+    }
+
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
-    res.status(200).json({
-      mode,
-      total: rows.length,
-      truncated: rows.length > MAX_ROWS,
-      rows: rows.slice(0, MAX_ROWS),
-    })
+    res.status(200).json({ mode, suma, ...out })
   } catch (err) {
     console.error('[api/detalle]', err)
     res.status(500).json({ error: err.message || 'Error al cargar el detalle' })

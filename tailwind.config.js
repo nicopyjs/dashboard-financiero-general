@@ -1,26 +1,30 @@
+const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`
+
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
       colors: {
-        base: '#070d1a',
-        surface: '#0f172a',
-        elevated: '#1e293b',
-        border: '#1e293b',
+        base: v('base'),
+        surface: v('surface'),
+        elevated: v('elevated'),
+        border: v('border'),
         accent: {
-          blue: '#3b82f6',
-          green: '#10b981',
-          red: '#f43f5e',
-          amber: '#f59e0b',
+          DEFAULT: v('blue'),
+          blue: v('blue'),
+          green: v('green'),
+          red: v('red'),
+          amber: v('amber'),
         },
         txt: {
-          primary: '#f1f5f9',
-          secondary: '#64748b',
+          primary: v('txt'),
+          secondary: v('txt2'),
         },
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['Inter', 'system-ui', 'sans-serif'],
       },
     },
   },

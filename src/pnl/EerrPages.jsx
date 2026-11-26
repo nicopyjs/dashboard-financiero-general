@@ -1,222 +1,207 @@
 import { useMemo } from 'react'
-import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import { usePnl, useDetalle } from './PnlProvider'
+import { usePnl, usePageFilters, paramsDetalle } from './PnlProvider'
 import { PageFrame } from './layout'
-import { Panel, Empty, Cascade, ChartTooltip, cascadeScale, COLORS, MES_CORTO, axisProps, tickFmt, fmtPct } from './ui'
-import { formatCLP } from '../utils/formatters'
+import { Panel, Kpi, Empty, Statement, Aviso } from './ui'
+import { MensualChart, COLORS } from './charts'
+import { PanelDetalle } from './tables'
+import { MultiSelect } from './filters'
+import { AREAS_NEGOCIO, emptyParts, lineaArea, esAreaNegocio } from './measures'
+import { clp, pct } from './format'
 
-const SLICERS_AREA = ['vista', 'year', 'month', 'area', 'tipo', 'alias']
-const SLICERS_EMPRESA = ['vista', 'year', 'month']
-
-function realRows(t) {
-  return [
-    { label: 'Ventas netas', value: t.ventasNeto },
-    { label: 'Gasto directo', value: t.gastoDirecto },
-    { label: 'Mano de obra directa', value: t.gastoDirectoMO, indent: 1 },
-    { label: 'Materiales', value: t.gastoDirectoMateriales, indent: 1 },
-    { label: 'Resultado operacional', value: t.realOperacional, strong: true },
-    { label: 'Gasto indirecto', value: t.gastoIndirecto },
-    { label: 'Mano de obra indirecta', value: t.gastoIndirectoMO, indent: 1 },
-    { label: 'Estado de resultado', value: t.estadoResultado, strong: true },
-  ]
+/** Suma las líneas de las áreas seleccionadas (todas si no hay selección). */
+function sumarAreas(estado, seleccion) {
+  const elegidas = estado.areas.filter((a) => !seleccion.length || seleccion.includes(a.nombre))
+  const total = lineaArea(emptyParts())
+  for (const a of elegidas) {
+    for (const k of Object.keys(total)) if (typeof total[k] === 'number') total[k] += a[k] ?? 0
+  }
+  total.margenBruto = total.ventas > 0 ? total.bruta / total.ventas : null
+  total.margen = total.ventas > 0 ? total.utilidad / total.ventas : null
+  return total
 }
 
-function pptoRows(t) {
-  return [
-    { label: 'Ingresos presupuestados', value: t.pptoIngresos },
-    { label: 'Gasto directo', value: t.gastoDirectoPst },
-    { label: 'Resultado operacional', value: t.resultadoOperacionalPst, strong: true },
-    { label: 'Gasto indirecto', value: t.gastoIndirectoPst },
-    { label: 'Estado de resultado esperado', value: t.estadoResultadoEsperado, strong: true },
-  ]
+/** Nota cuando el presupuesto no cubre todo el período. */
+function NotaPresupuesto({ years, cmpYears }) {
+  if (!cmpYears.length)
+    return <Aviso>No hay presupuesto cargado para este período, por eso no se muestran presupuesto ni desviación.</Aviso>
+  if (!years.length || years.some((y) => !cmpYears.includes(y)))
+    return <Aviso>Presupuesto y desviación consideran solo {cmpYears.join(', ')} (únicos años con presupuesto).</Aviso>
+  return null
 }
 
 export function EerrArea() {
-  const { engine, filters } = usePnl()
-  const t = useMemo(() => engine.totals(filters), [engine, filters])
-  const detalle = useDetalle('eerr', filters)
-  const mensual = useMemo(() => engine.aggregate(filters, ['ym']), [engine, filters])
+  const { engine } = usePnl()
+  const { filters, patch } = usePageFilters('eerr-area')
+  const areas = filters.areas.filter(esAreaNegocio)
+  const cmpYears = engine.comparableYears(filters.years)
 
-  const real = realRows(t)
-  const ppto = pptoRows(t)
-  const scale = cascadeScale(real, ppto)
+  const real = useMemo(() => sumarAreas(engine.estado(filters), areas), [engine, filters])
+  // Mismo cálculo restringido a los años con presupuesto.
+  const cmp = useMemo(
+    () => (cmpYears.length ? sumarAreas(engine.estado({ ...filters, years: cmpYears }), areas) : null),
+    [engine, filters]
+  )
+  const mensual = useMemo(
+    () =>
+      engine
+        .estadoMensual(filters)
+        .map((m) => ({ ...m, sel: sumarAreas(m, areas) }))
+        .filter((m) => m.sel.ventas || m.sel.directo || m.sel.indirecto),
+    [engine, filters]
+  )
+
+  // El presupuesto solo se muestra si las áreas elegidas tienen alguno.
+  const showPpto = !!cmp && !!(cmp.pVentas || cmp.pDirecto || cmp.pIndirecto)
+  const fila = (label, key, pKey, extra) => ({
+    label,
+    real: real[key],
+    ppto: showPpto && pKey ? cmp[pKey] : null,
+    cmp: cmp?.[key],
+    ...extra,
+  })
+  const rows = [
+    fila('Ventas netas', 'ventas', 'pVentas'),
+    fila('Gasto directo', 'directo', 'pDirecto'),
+    fila('de lo cual: mano de obra directa', 'moDirecta', null, { indent: 2 }),
+    fila('de lo cual: materiales', 'materiales', null, { indent: 2 }),
+    fila('Utilidad bruta', 'bruta', 'pBruta', { strong: true }),
+    fila('Gasto indirecto', 'indirecto', 'pIndirecto'),
+    fila('de lo cual: mano de obra indirecta', 'moIndirecta', null, { indent: 2 }),
+    fila('Utilidad del área', 'utilidad', 'pUtilidad', { strong: true }),
+  ]
+
+  const series = useMemo(
+    () => [
+      { name: 'Ventas netas', color: COLORS.ventas, get: (r) => r.sel.ventas },
+      // En positivo para compararlo contra las ventas.
+      { name: 'Gasto directo e indirecto', color: COLORS.gasto, get: (r) => -(r.sel.directo + r.sel.indirecto) },
+      { name: 'Utilidad', color: COLORS.resultado, get: (r) => r.sel.utilidad },
+    ],
+    []
+  )
+
+  const nombres = areas.length ? areas : AREAS_NEGOCIO.map((a) => a.nombre)
+  const opciones = (arr) => arr.map((a) => ({ value: a, label: a }))
 
   return (
-    <PageFrame title="Estados de resultado por áreas" slicers={SLICERS_AREA}>
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <Panel title="Presupuesto" subtitle="Estado de resultado esperado" delay={0}>
-          <Cascade rows={ppto} scale={scale} accent={COLORS.ppto} />
-        </Panel>
-        <Panel title="Real" subtitle="Estado de resultado según contabilidad" delay={60}>
-          <Cascade rows={real} scale={scale} />
-          <p className="text-txt-secondary text-xs mt-4">
-            Diferencia operacional vs presupuesto:{' '}
-            <span className="text-txt-primary font-semibold">{fmtPct(t.pctDifOperacional)}</span>
-          </p>
-        </Panel>
+    <PageFrame
+      page="eerr-area"
+      title="Estado de resultado por área"
+      description={areas.length ? areas.join(' · ') : 'Las 6 áreas de negocio'}
+      fields={['year', 'month', 'area', 'vista']}
+      soloAreasNegocio
+    >
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <Kpi title="Ventas netas" value={real.ventas} />
+        <Kpi title="Utilidad bruta" value={real.bruta} signed detail={`Margen bruto ${pct(real.margenBruto)}`} />
+        <Kpi title="Utilidad del área" value={real.utilidad} signed highlight detail={`Margen ${pct(real.margen)}`} />
+        <Kpi title="Gasto total del área" value={real.directo + real.indirecto} tone="text-txt-primary" detail={`Indirecto ${clp(real.indirecto)}`} />
       </div>
 
-      <Panel
-        title="Resumen mensual"
-        subtitle="Ventas, gasto directo e indirecto y estado de resultado por mes; la línea punteada es el estado de resultado acumulado"
-        delay={90}
-      >
-        <MensualChart rows={mensual} series={SERIES_AREA} />
+      <NotaPresupuesto years={filters.years} cmpYears={cmpYears} />
+      {cmpYears.length > 0 && !showPpto && <Aviso>Las áreas seleccionadas no tienen presupuesto cargado.</Aviso>}
+
+      <Panel title="Estado de resultado" subtitle={showPpto ? 'Desviación positiva = favorable' : undefined}>
+        {mensual.length || showPpto ? <Statement rows={rows} base={real.ventas} showPpto={showPpto} /> : <Empty />}
       </Panel>
 
-      <Panel
-        title="Detalle por cuenta"
-        subtitle={
-          detalle.loading
-            ? 'Cargando…'
-            : detalle.truncated
-              ? `Se muestran las 3.000 líneas de mayor monto de ${detalle.total.toLocaleString('es-CL')}`
-              : `${detalle.total.toLocaleString('es-CL')} líneas`
-        }
-        delay={120}
-      >
-        {detalle.error ? (
-          <p className="text-accent-red text-xs">{detalle.error}</p>
-        ) : detalle.rows.length === 0 && !detalle.loading ? (
-          <Empty />
-        ) : (
-          <div className="overflow-auto max-h-[480px] border border-elevated rounded-lg">
-            <table className="w-full text-xs tabular-nums">
-              <thead className="sticky top-0 bg-elevated text-txt-secondary">
-                <tr>
-                  <th className="text-right font-semibold px-3 py-2">Monto EERR</th>
-                  <th className="text-left font-semibold px-3 py-2">Tipo de gasto</th>
-                  <th className="text-left font-semibold px-3 py-2">Alias</th>
-                  <th className="text-left font-semibold px-3 py-2">Centro de negocio</th>
-                  <th className="text-left font-semibold px-3 py-2">Cuenta</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detalle.rows.map((r, i) => (
-                  <tr key={i} className="border-t border-elevated/60 hover:bg-elevated/30">
-                    <td className="px-3 py-1.5 text-right" style={{ color: r.monto < 0 ? COLORS.gasto : '#f1f5f9' }}>
-                      {formatCLP(r.monto)}
-                    </td>
-                    <td className="px-3 py-1.5 text-txt-secondary whitespace-nowrap">{r.tipoGasto || '—'}</td>
-                    <td className="px-3 py-1.5 text-txt-secondary">{r.alias || '—'}</td>
-                    <td className="px-3 py-1.5 text-txt-secondary">{r.centro || '—'}</td>
-                    <td className="px-3 py-1.5 text-txt-secondary">{r.cuenta || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <Panel title="Resumen mensual" subtitle="La línea punteada es la utilidad acumulada">
+        <MensualChart rows={mensual} series={series} />
       </Panel>
+
+      <PanelDetalle
+        title="Detalle del área"
+        params={{ ...paramsDetalle({ ...filters, areas: nombres }), tp: 'all' }}
+      >
+        <div className="flex flex-wrap items-end gap-3 mb-4 pb-4 border-b border-border">
+          <MultiSelect
+            label="Tipo de gasto"
+            allLabel="Todos"
+            options={opciones(engine.tiposGasto)}
+            value={filters.tipos}
+            onChange={(tipos) => patch({ tipos })}
+          />
+          <MultiSelect
+            label="Alias de cuenta"
+            allLabel="Todos"
+            options={opciones(engine.aliases)}
+            value={filters.aliases}
+            onChange={(aliases) => patch({ aliases })}
+            searchable
+          />
+          <p className="text-txt-secondary text-xs pb-2">
+            Estos dos filtros solo afectan al detalle; al usarlos se ocultan las ventas (no tienen tipo de gasto).
+          </p>
+        </div>
+      </PanelDetalle>
     </PageFrame>
   )
 }
 
-/**
- * Barras mensuales (ingreso, gasto, resultado) + línea del resultado acumulado.
- * series: { ingreso, gasto, resultado } con { name, get(fila) }; el gasto se dibuja en positivo.
- */
-function MensualChart({ rows, series }) {
-  const data = useMemo(() => {
-    const sorted = [...rows].sort((a, b) => a.ym.localeCompare(b.ym))
-    const multiYear = new Set(sorted.map((r) => r.year)).size > 1
-    let acum = 0
-    return sorted.map((r) => {
-      const resultado = series.resultado.get(r)
-      acum += resultado
-      return {
-        mes: multiYear ? `${MES_CORTO[r.month - 1]} ${String(r.year).slice(2)}` : MES_CORTO[r.month - 1],
-        ingreso: series.ingreso.get(r),
-        gasto: Math.abs(series.gasto.get(r)),
-        resultado,
-        acumulado: acum,
-      }
-    })
-  }, [rows, series])
-
-  if (!data.length) return <Empty />
-  return (
-    <ResponsiveContainer width="100%" height={320}>
-      <ComposedChart data={data} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-        <XAxis dataKey="mes" {...axisProps} tickMargin={8} />
-        <YAxis {...axisProps} tickFormatter={tickFmt} width={60} />
-        <Tooltip content={<ChartTooltip />} cursor={{ fill: '#ffffff08' }} />
-        <Legend wrapperStyle={{ fontSize: 11, color: '#64748b' }} />
-        <Bar dataKey="ingreso" name={series.ingreso.name} fill={COLORS.ventas} radius={[3, 3, 0, 0]} maxBarSize={18} />
-        <Bar dataKey="gasto" name={series.gasto.name} fill={COLORS.gasto} radius={[3, 3, 0, 0]} maxBarSize={18} />
-        <Bar dataKey="resultado" name={series.resultado.name} fill={COLORS.gold} radius={[3, 3, 0, 0]} maxBarSize={18} />
-        <Line
-          type="monotone"
-          dataKey="acumulado"
-          name={`${series.resultado.name} acumulado`}
-          stroke={COLORS.gold}
-          strokeWidth={2}
-          strokeDasharray="2 4"
-          dot={false}
-          isAnimationActive={false}
-        />
-      </ComposedChart>
-    </ResponsiveContainer>
-  )
-}
-
-const SERIES_EMPRESA = {
-  ingreso: { name: 'Estado de resultado', get: (r) => r.estadoResultado },
-  gasto: { name: 'Gasto administrativo', get: (r) => r.gastoAdministrativo },
-  resultado: { name: 'Estado de resultado empresa', get: (r) => r.estadoResultadoEmpresa },
-}
-
-const SERIES_AREA = {
-  ingreso: { name: 'Ventas netas', get: (r) => r.ventasNeto },
-  gasto: { name: 'Gasto directo e indirecto', get: (r) => r.gastoDirecto + r.gastoIndirecto },
-  resultado: { name: 'Estado de resultado', get: (r) => r.estadoResultado },
-}
+const SERIES_EMPRESA = [
+  { name: 'Utilidad de las áreas', color: COLORS.ventas, get: (r) => r.total.utilidad },
+  { name: 'Generales (neto)', color: COLORS.gasto, get: (r) => r.general.neto + r.sinCentro.neto },
+  { name: 'Resultado empresa', color: COLORS.resultado, get: (r) => r.resultado },
+]
 
 export function EerrEmpresa() {
-  const { engine, filters } = usePnl()
-  const t = useMemo(() => engine.totals(filters), [engine, filters])
-  const mensual = useMemo(() => engine.aggregate(filters, ['ym']), [engine, filters])
+  const { engine } = usePnl()
+  const { filters } = usePageFilters('eerr-empresa')
+  const cmpYears = engine.comparableYears(filters.years)
+  const e = useMemo(() => engine.estado(filters), [engine, filters])
+  const cmp = useMemo(
+    () => (cmpYears.length ? engine.estado({ ...filters, years: cmpYears }) : null),
+    [engine, filters]
+  )
+  const mensual = useMemo(() => engine.estadoMensual(filters), [engine, filters])
 
-  const real = [
-    { label: 'Estado de resultado', value: t.estadoResultado },
-    { label: 'Gasto administrativo', value: t.gastoAdministrativo },
-    { label: 'Estado de resultado empresa', value: t.estadoResultadoEmpresa, strong: true },
+  const showPpto = !!cmp
+  const fila = (label, get, pget, extra) => ({
+    label,
+    real: get(e),
+    ppto: cmp && pget ? pget(cmp) : null,
+    cmp: cmp ? get(cmp) : null,
+    ...extra,
+  })
+  // Los márgenes de las áreas se miden sobre sus ventas; el resto, sobre las ventas totales.
+  const deAreas = { base: e.total.ventas }
+  const rows = [
+    fila('Ventas de las áreas', (x) => x.total.ventas, (x) => x.total.pVentas, deAreas),
+    fila('Gasto directo', (x) => x.total.directo, (x) => x.total.pDirecto, deAreas),
+    fila('Utilidad bruta', (x) => x.total.bruta, (x) => x.total.pBruta, { strong: true, ...deAreas }),
+    fila('Gasto indirecto', (x) => x.total.indirecto, (x) => x.total.pIndirecto, deAreas),
+    fila('Utilidad de las áreas', (x) => x.total.utilidad, (x) => x.total.pUtilidad, { strong: true, ...deAreas }),
+    fila('Ingresos de centros generales', (x) => x.general.ingresos, (x) => x.general.pIngresos),
+    fila('Gastos generales y gerencias', (x) => x.general.gastos, (x) => x.general.pGastos),
+    ...(Math.round(e.sinCentro.neto) !== 0
+      ? [fila('Movimientos sin centro de negocio', (x) => x.sinCentro.neto, (x) => x.sinCentro.pNeto)]
+      : []),
+    fila('Resultado de la empresa', (x) => x.resultado, (x) => x.pResultado, { strong: true }),
   ]
-  const ppto = [
-    { label: 'Estado de resultado esperado', value: t.estadoResultadoEsperado },
-    { label: 'Gasto administrativo presupuestado', value: t.gastoAdministrativoPst },
-    { label: 'Estado de resultado empresa esperado', value: t.estadoResultadoEmpresaEsperado, strong: true },
-  ]
-  const scale = cascadeScale(real, ppto)
+  const ventas = e.total.ventas + e.general.ingresos + e.sinCentro.ingresos
 
   return (
-    <PageFrame title="Estados de resultado empresa" slicers={SLICERS_EMPRESA}>
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <Panel title="Presupuesto" delay={0}>
-          <Cascade rows={ppto} scale={scale} accent={COLORS.ppto} />
-        </Panel>
-        <Panel title="Real" delay={60}>
-          <Cascade rows={real} scale={scale} />
-        </Panel>
+    <PageFrame
+      page="eerr-empresa"
+      title="Estado de resultado empresa"
+      description="Consolidado de áreas, centros generales y gerencias"
+      fields={['year', 'month', 'vista']}
+    >
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <Kpi title="Ventas totales" value={ventas} />
+        <Kpi title="Utilidad de las áreas" value={e.total.utilidad} signed detail={`Margen ${pct(e.total.margen)}`} />
+        <Kpi title="Generales (neto)" value={e.general.neto} signed />
+        <Kpi title="Resultado empresa" value={e.resultado} signed highlight detail={ventas > 0 ? `${pct(e.resultado / ventas)} de las ventas` : undefined} />
       </div>
-      <Panel title="Resumen mensual" subtitle="Estado de resultado, gasto administrativo y resultado empresa por mes; la línea punteada es el resultado empresa acumulado" delay={90}>
-        <MensualChart rows={mensual} series={SERIES_EMPRESA} />
+
+      <NotaPresupuesto years={filters.years} cmpYears={cmpYears} />
+
+      <Panel title="Estado de resultado" subtitle={showPpto ? 'Desviación positiva = favorable' : undefined}>
+        {mensual.length ? <Statement rows={rows} base={ventas} showPpto={showPpto} /> : <Empty />}
       </Panel>
-      <Panel title="Resumen" delay={120}>
-        <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-          {[
-            ['Ventas netas', formatCLP(t.ventasNeto)],
-            ['Gasto real', formatCLP(t.gastoReal)],
-            ['Utilidad real', formatCLP(t.utilidadReal)],
-            ['% desviación utilidad', fmtPct(t.pctDesviacionUtilidad)],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-txt-secondary uppercase tracking-wider">{k}</dt>
-              <dd className="text-txt-primary text-base font-semibold tabular-nums mt-1">{v}</dd>
-            </div>
-          ))}
-        </dl>
+
+      <Panel title="Resumen mensual" subtitle="La línea punteada es el resultado empresa acumulado">
+        <MensualChart rows={mensual} series={SERIES_EMPRESA} />
       </Panel>
     </PageFrame>
   )

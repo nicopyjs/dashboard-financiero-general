@@ -50,7 +50,6 @@ export default defineConfig(({ mode }) => ({
         manualChunks: {
           vendor: ['react', 'react-dom'],
           charts: ['recharts'],
-          csv: ['papaparse'],
         },
       },
     },

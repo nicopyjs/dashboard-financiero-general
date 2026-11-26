@@ -12,8 +12,10 @@ export const TABS = {
   centros: 'Hoja1',
   pptoGanancias: 'Ganancias',
   pptoGastos: 'AnexoPsto',
-  // El año en la hoja es el fiscalYear del comprobante.
-  histYears: [2021, 2022, 2023, 2024, 2025, 2026],
+  // El año en la hoja es el fiscalYear del comprobante. Los años posteriores a
+  // lastKnownYear se intentan leer, pero no es error si la hoja aún no existe.
+  firstYear: 2021,
+  lastKnownYear: 2026,
   recent: 'three_months_voucher_details',
 }
 

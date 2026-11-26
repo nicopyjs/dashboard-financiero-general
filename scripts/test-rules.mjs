@@ -17,6 +17,12 @@ assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroDescripcion: 'INT - Algo', cla
 assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroDescripcion: 'GNN - General Empresa', clasifManoObra: '' }), 'Gasto Administrativo')
 assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroDescripcion: 'SST - General Servicio', clasifManoObra: '' }), 'Gasto Indirecto')
 assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroDescripcion: 'INT - Obra X', clasifManoObra: '' }), 'Gasto Directo')
+// centro general del área = código XXXGNR; "General Prieto" es una obra
+assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroId: 'SSTGNR000000000', centroDescripcion: 'SST - General Servicio Técnico' }), 'Gasto Indirecto')
+assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroId: 'TYP260036000000', centroDescripcion: 'TYP - General Prieto' }), 'Gasto Directo')
+assert.equal(centroArea('TYP - Magdalena 222'), 'TYP')
+// plataformas digitales es indirecto aunque el plan diga directo
+assert.equal(tipoGasto({ tipoPlan: 'Gasto', accountCode: '4510301020', centroId: 'INTA21AGDCON000', centroDescripcion: 'INT - Obra', clasifManoObra: 'Gasto Directo' }), 'Gasto Indirecto')
 assert.equal(tipoGasto({ tipoPlan: 'Gasto', centroDescripcion: '', clasifManoObra: '' }), '')
 assert.equal(tipoGasto({ tipoPlan: 'Ganancia', centroDescripcion: 'INT - X', clasifManoObra: '' }), '')
 
@@ -62,19 +68,14 @@ assert.equal(t.utilidadReal, 600)
 assert.equal(t.gastoDirecto, -400)
 assert.equal(t.gastoDirectoMateriales, -300)
 assert.equal(t.gastoDirectoMO, -100)
-assert.equal(t.realOperacional, 800)
 assert.equal(t.gastoIndirecto, -50)
 assert.equal(t.gastoIndirectoMO, -50)
-assert.equal(t.estadoResultado, 750)
-assert.equal(t.estadoResultadoEmpresa, 600)
 // presupuesto
 assert.equal(t.pptoIngresos, 900)
 assert.equal(t.pptoGastos, 580)
 assert.equal(t.desviacionVenta, 300)
 assert.equal(t.desviacionGasto, 20)
-assert.equal(t.resultadoOperacionalPst, 500)
 assert.equal(t.estadoResultadoEsperado, 440)
-assert.equal(t.estadoResultadoEmpresaEsperado, 320)
 assert.ok(Math.abs(t.pctDesviacionIngreso - 300 / 900) < 1e-12)
 
 // vista Económico excluye la cuenta 3110101002
@@ -93,5 +94,33 @@ assert.equal(dir.pptoIngresos, 900)
 const byArea = e.aggregate({}, ['area'])
 assert.equal(byArea.find((r) => r.area === 'General Empresa').gastoAdministrativo, -150)
 // DesviacionGasto = 0 si no hay presupuesto de gasto
-assert.equal(e.totals({ years: [2024] }).desviacionGasto, 0)
+assert.equal(e.totals({ years: [2024] }).desviacionGasto, null)
+// la desviación solo compara años con presupuesto
+const conExtra = createEngine({ ...data, cube: [...data.cube, [2026, 1, 0, 0, -1, -1, 2, 0, 5000]] })
+assert.equal(conExtra.totals({}).desviacionVenta, 300)
+
+// --- estado de resultado por área ---
+const e2 = createEngine({
+  dict: { ...data.dict, areas: ['Instalaciones', 'General Empresa', 'TYP'] },
+  cube: [...data.cube, [2025, 1, 2, 0, -1, -1, 2, 0, 80], [2025, 1, -1, 1, -1, -1, 2, 0, -7]],
+  ppto: data.ppto,
+})
+const es = e2.estado({})
+const int = es.areas.find((a) => a.sigla === 'INT')
+assert.equal(int.ventas, 1200)
+assert.equal(int.directo, -400)
+assert.equal(int.bruta, 800)
+assert.equal(int.indirecto, -50)
+assert.equal(int.utilidad, 750)
+assert.ok(Math.abs(int.margenBruto - 800 / 1200) < 1e-12)
+assert.deepEqual(es.areas.map((a) => a.sigla), ['SST', 'RCT', 'INT', 'TYP', 'RBP', 'ING'])
+assert.equal(es.areas.find((a) => a.sigla === 'SST').margenBruto, null)
+assert.equal(es.total.utilidad, 830)
+assert.equal(es.general.neto, -150)
+assert.equal(es.sinCentro.neto, -7)
+assert.equal(es.resultado, 673)
+// cuadra con ingresos - gastos contables
+assert.equal(es.resultado, e2.totals({}).utilidadReal)
+// los filtros de tipo de gasto no alteran el estado de resultado
+assert.equal(e2.estado({ tipos: ['Gasto Directo'] }).resultado, 673)
 console.log('OK: reglas y medidas')

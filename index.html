@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NEB Chile — Análisis Estado de Resultado</title>
+    <!-- La app trae su propio modo claro/oscuro: que Dark Reader no lo altere. -->
+    <meta name="darkreader-lock" />
+    <title>NEB Chile — Estado de Resultado</title>
+    <script>
+      // Aplica el tema antes de pintar: preferencia guardada o la del sistema.
+      ;(function () {
+        var t
+        try {
+          t = localStorage.getItem('neb-tema')
+        } catch (e) {}
+        var dark = t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
+        document.documentElement.classList.toggle('dark', dark)
+      })()
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

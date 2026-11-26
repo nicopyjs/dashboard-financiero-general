@@ -1,7 +1,9 @@
-// Motor de medidas. Replica las medidas DAX del modelo "Análisis Estado de
-// Resultado" sobre el cubo que entrega /api/pnl.
+// Motor de medidas. Replica las medidas del modelo "Análisis Estado de
+// Resultado" sobre el cubo que entrega /api/pnl y arma el estado de resultado
+// por área de negocio.
 //
 // Filas del cubo:      [año, mes, área, tipoPlan(0 ganancia / 1 gasto), tipoGasto, clasif, alias, flags, monto]
+// Cubo por centro:     [año, mes, centro, tipoPlan, flags, monto]
 // PPTO ganancias:      [año, mes, área, monto]
 // PPTO gastos:         [año, mes, área, tipoGasto, clasif, monto]
 // flags: 1 = cuenta excluida en la vista "Económico", 2 = cuenta de MO directa.
@@ -12,12 +14,24 @@ export const MESES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ]
 
+/** Las áreas de negocio, en el orden en que se presentan. El resto es "general". */
+export const AREAS_NEGOCIO = [
+  { sigla: 'SST', nombre: 'Servicio técnico' },
+  { sigla: 'RCT', nombre: 'Refacciones' },
+  { sigla: 'INT', nombre: 'Instalaciones' },
+  { sigla: 'TYP', nombre: 'TYP' },
+  { sigla: 'RBP', nombre: 'Redes baja presión' },
+  { sigla: 'ING', nombre: 'Ingeniería' },
+]
+
 const fold = (s) =>
   String(s ?? '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .trim()
     .toLowerCase()
+
+export const esAreaNegocio = (nombre) => AREAS_NEGOCIO.some((a) => fold(a.nombre) === fold(nombre))
 
 export const emptyParts = () => ({
   ventas: 0, // Σ Monto_EERR de cuentas Ganancia
@@ -28,6 +42,8 @@ export const emptyParts = () => ({
   mat: 0, // Directo + alias MATERIALES
   moInd: 0, // Indirecto + alias MANO DE OBRA INDIRECTA
   moDir: 0, // cuenta 4510401003
+  vCmp: 0, // ventas de años que tienen presupuesto
+  gCmp: 0, // gastoRaw de años que tienen presupuesto
   pG: 0, // PPTO Ganancias
   pGasto: 0, // PPTO Gastos
   pDir: 0,
@@ -35,62 +51,129 @@ export const emptyParts = () => ({
   pAdm: 0,
 })
 
-const divide = (a, b) => (b ? a / b : 0)
+const sumParts = (a, b) => {
+  for (const k of Object.keys(b)) a[k] += b[k]
+  return a
+}
 
-/** Medidas finales a partir de las sumas parciales (mismas fórmulas que el DAX). */
+/** Razón o null cuando no hay base para calcularla. */
+const ratio = (a, b) => (b > 0 ? a / b : null)
+
+/**
+ * Medidas a partir de las sumas parciales. Las desviaciones comparan solo los
+ * años que tienen presupuesto y valen null cuando no hay presupuesto.
+ */
 export function derive(p) {
   const ventasNeto = p.ventas
   const gastoReal = -p.gastoRaw // GastoReal(+)
-  const realOperacional = ventasNeto + p.dir // RealResult.Operacional
-  const estadoResultado = realOperacional + p.ind
-  const estadoResultadoEmpresa = estadoResultado + p.adm
-
-  const desviacionVenta = ventasNeto - p.pG
-  const desviacionGasto = p.pGasto === 0 ? 0 : gastoReal - p.pGasto
-  const utilidadReal = ventasNeto - gastoReal
-  const utilidadEsperada = p.pG - p.pGasto
-
-  // Presupuesto espejo (los "…PST")
-  const gastoDirectoPst = -p.pDir
-  const resultadoOperacionalPst = p.pG + gastoDirectoPst // .PS.Result.Operacional
-  const gastoIndirectoPst = -p.pInd
-  const estadoResultadoEsperado = resultadoOperacionalPst + gastoIndirectoPst
-  const gastoAdministrativoPst = -p.pAdm
-  const estadoResultadoEmpresaEsperado = estadoResultadoEsperado + gastoAdministrativoPst
+  const desviacionVenta = p.pG ? p.vCmp - p.pG : null
+  const desviacionGasto = p.pGasto ? -p.gCmp - p.pGasto : null
+  const resultadoOperacionalPst = p.pG - p.pDir
 
   return {
     ventasNeto,
     gastoReal,
-    utilidadReal,
-    utilidadEsperada,
+    utilidadReal: ventasNeto - gastoReal,
     pptoIngresos: p.pG,
     pptoGastos: p.pGasto,
     desviacionVenta,
-    pctDesviacionIngreso: divide(desviacionVenta, p.pG),
+    pctDesviacionIngreso: desviacionVenta == null ? null : ratio(desviacionVenta, p.pG),
     desviacionGasto,
-    pctDesviacionGasto: divide(desviacionGasto, p.pGasto),
-    pctDesviacionUtilidad: divide(utilidadReal - utilidadEsperada, utilidadEsperada),
-    pctKpiVentas: divide(ventasNeto, p.pG),
-    pctKpiGastos: divide(gastoReal, p.pGasto),
-    pctKpiResultado: divide(utilidadReal, utilidadEsperada),
-    // cascada real
+    pctDesviacionGasto: desviacionGasto == null ? null : ratio(desviacionGasto, p.pGasto),
     gastoDirecto: p.dir,
     gastoDirectoMO: p.moDir,
     gastoDirectoMateriales: p.mat,
-    realOperacional,
     gastoIndirecto: p.ind,
     gastoIndirectoMO: p.moInd,
-    estadoResultado,
     gastoAdministrativo: p.adm,
-    estadoResultadoEmpresa,
-    pctDifOperacional: divide(realOperacional - resultadoOperacionalPst, resultadoOperacionalPst),
-    // cascada presupuestada
-    gastoDirectoPst,
-    resultadoOperacionalPst,
-    gastoIndirectoPst,
-    estadoResultadoEsperado,
-    gastoAdministrativoPst,
-    estadoResultadoEmpresaEsperado,
+    estadoResultadoEsperado: resultadoOperacionalPst - p.pInd,
+  }
+}
+
+// --- Estado de resultado por área -------------------------------------------
+
+/**
+ * Línea de un área de negocio. Los gastos son negativos.
+ * Gasto indirecto = todo el gasto del área que no es directo.
+ */
+export function lineaArea(p) {
+  const l = {
+    ventas: p.ventas,
+    directo: p.dir,
+    indirecto: p.gastoRaw - p.dir,
+    moDirecta: p.moDir,
+    materiales: p.mat,
+    moIndirecta: p.moInd,
+    pVentas: p.pG,
+    pDirecto: -p.pDir,
+    pIndirecto: -(p.pGasto - p.pDir),
+  }
+  l.bruta = l.ventas + l.directo
+  l.utilidad = l.bruta + l.indirecto
+  l.margenBruto = ratio(l.bruta, l.ventas)
+  l.margen = ratio(l.utilidad, l.ventas)
+  l.pBruta = l.pVentas + l.pDirecto
+  l.pUtilidad = l.pBruta + l.pIndirecto
+  return l
+}
+
+/** Línea de un centro general (gerencias y centros generales de la empresa). */
+function lineaGeneral(p) {
+  return {
+    ingresos: p.ventas,
+    gastos: p.gastoRaw,
+    neto: p.ventas + p.gastoRaw,
+    pIngresos: p.pG,
+    pGastos: -p.pGasto,
+    pNeto: p.pG - p.pGasto,
+  }
+}
+
+/**
+ * filas: [{ area, _parts }] -> estado de resultado:
+ * áreas de negocio, total de áreas, generales, sin centro y resultado empresa.
+ */
+function armarEstado(filas) {
+  const porArea = new Map()
+  const porGeneral = new Map()
+  const sin = emptyParts()
+  const totalAreas = emptyParts()
+  const totalGen = emptyParts()
+
+  for (const f of filas) {
+    if (!f.area) {
+      sumParts(sin, f._parts)
+    } else if (esAreaNegocio(f.area)) {
+      const k = fold(f.area)
+      if (!porArea.has(k)) porArea.set(k, emptyParts())
+      sumParts(porArea.get(k), f._parts)
+      sumParts(totalAreas, f._parts)
+    } else {
+      if (!porGeneral.has(f.area)) porGeneral.set(f.area, emptyParts())
+      sumParts(porGeneral.get(f.area), f._parts)
+      sumParts(totalGen, f._parts)
+    }
+  }
+
+  const areas = AREAS_NEGOCIO.map((a) => ({
+    ...a,
+    ...lineaArea(porArea.get(fold(a.nombre)) ?? emptyParts()),
+  }))
+  const total = lineaArea(totalAreas)
+  const generales = [...porGeneral]
+    .map(([nombre, p]) => ({ nombre, ...lineaGeneral(p) }))
+    .sort((a, b) => a.neto - b.neto)
+  const general = lineaGeneral(totalGen)
+  const sinCentro = lineaGeneral(sin)
+
+  return {
+    areas,
+    total,
+    generales,
+    general,
+    sinCentro,
+    resultado: total.utilidad + general.neto + sinCentro.neto,
+    pResultado: total.pUtilidad + general.pNeto + sinCentro.pNeto,
   }
 }
 
@@ -98,13 +181,13 @@ export function derive(p) {
  * Crea el motor sobre la respuesta de /api/pnl.
  *
  * filters = { years: number[], months: number[], areas: string[],
- *             vista: '' | 'Financiero' | 'Económico',
- *                    ('' y 'Financiero' = con provisiones; 'Económico' = sin provisiones)
- *             tipos: string[], clasifs: string[], aliases: string[] }
- * Una lista vacía significa "sin filtrar" (como un slicer sin selección).
+ *             vista: '' | 'Económico'   ('' = con provisiones)
+ *             tipos: string[], clasifs: string[], aliases: string[], centros: string[] }
+ * Una lista vacía significa "sin filtrar".
  */
 export function createEngine(data) {
-  const { dict, cube, ppto } = data
+  const { dict, cube, ppto, centroCube = [] } = data
+  const centrosDict = dict.centros ?? []
   const nameOf = (arr, i) => (i >= 0 ? arr[i] : '')
 
   const aliasKind = dict.aliases.map((a) => {
@@ -115,6 +198,9 @@ export function createEngine(data) {
     const f = fold(t)
     return f === 'gasto directo' ? 'dir' : f === 'gasto indirecto' ? 'ind' : f === 'gasto administrativo' ? 'adm' : ''
   })
+
+  const pptoYears = new Set([...ppto.ganancias, ...ppto.gastos].map((r) => r[0]))
+  const realYears = new Set(cube.map((r) => r[0]))
 
   const idsFor = (list, arr) => {
     if (!list?.length) return null
@@ -136,12 +222,6 @@ export function createEngine(data) {
     }
   }
 
-  const keyPart = {
-    year: (y) => y,
-    month: (_y, m) => m,
-    ym: (y, m) => `${y}-${String(m).padStart(2, '0')}`,
-  }
-
   /**
    * Agrega por las dimensiones de `groupBy` (subconjunto de
    * year | month | ym | area | tipo | clasif). Devuelve filas con las
@@ -157,7 +237,7 @@ export function createEngine(data) {
       for (const g of groupBy) {
         if (g === 'year') { dims.year = y; parts.push(y) }
         else if (g === 'month') { dims.month = m; parts.push(m) }
-        else if (g === 'ym') { dims.ym = keyPart.ym(y, m); dims.year = y; dims.month = m; parts.push(dims.ym) }
+        else if (g === 'ym') { dims.ym = `${y}-${String(m).padStart(2, '0')}`; dims.year = y; dims.month = m; parts.push(dims.ym) }
         else if (g === 'area') { dims.area = nameOf(dict.areas, area); parts.push(area) }
         else if (g === 'tipo') { dims.tipo = nameOf(dict.tiposGasto, tipo); parts.push(tipo) }
         else if (g === 'clasif') { dims.clasif = nameOf(dict.clasifs, clasif); parts.push(clasif) }
@@ -184,9 +264,11 @@ export function createEngine(data) {
       const p = bucket(y, m, area, tg, cls)
       if (tp === 0) {
         p.ventas += monto
+        if (pptoYears.has(y)) p.vCmp += monto
         continue
       }
       p.gastoRaw += monto
+      if (pptoYears.has(y)) p.gCmp += monto
       const kind = tgKind[tg]
       if (kind) p[kind] += monto
       if (kind === 'dir' && aliasKind[alias] === 'mat') p.mat += monto
@@ -200,7 +282,7 @@ export function createEngine(data) {
       if (f.areas && !f.areas.has(area)) continue
       bucket(y, m, area, -1, -1).pG += monto
     }
-    // Presupuesto de gastos: no tiene alias (el slicer de alias no lo filtra).
+    // Presupuesto de gastos: no tiene alias (el filtro de alias no lo afecta).
     for (const [y, m, area, tg, cls, monto] of ppto.gastos) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
@@ -221,20 +303,90 @@ export function createEngine(data) {
     return rows[0] ?? { ...derive(emptyParts()), _parts: emptyParts() }
   }
 
-  // Dimensiones para los slicers (años/meses con movimientos o presupuesto).
-  const years = new Set()
-  for (const r of cube) years.add(r[0])
-  for (const r of ppto.ganancias) years.add(r[0])
-  for (const r of ppto.gastos) years.add(r[0])
+  // El estado de resultado nunca se filtra por tipo, clasificación o alias:
+  // esos filtros dejarían las ventas fuera y falsearían la utilidad.
+  const baseEstado = ({ years, months, vista } = {}) => ({ years, months, vista })
+
+  /** Estado de resultado del período. */
+  function estado(filters) {
+    return armarEstado(aggregate(baseEstado(filters), ['area']))
+  }
+
+  /** Estado de resultado mes a mes, ordenado. */
+  function estadoMensual(filters) {
+    const byYm = new Map()
+    for (const r of aggregate(baseEstado(filters), ['ym', 'area'])) {
+      if (!byYm.has(r.ym)) byYm.set(r.ym, [])
+      byYm.get(r.ym).push(r)
+    }
+    return [...byYm]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([ym, filas]) => ({ ym, year: filas[0].year, month: filas[0].month, ...armarEstado(filas) }))
+  }
+
+  /** Años del filtro que se pueden comparar contra presupuesto. */
+  function comparableYears(years) {
+    return [...pptoYears].filter((y) => !years?.length || years.includes(y)).sort()
+  }
+
+  /** Ventas y gasto por centro de negocio, y su serie mensual. */
+  function porCentro(filters = {}) {
+    const f = prepare(filters)
+    const wantArea = filters.areas?.length ? new Set(filters.areas.map(fold)) : null
+    const wantCentro = filters.centros?.length ? new Set(filters.centros) : null
+    const centros = new Map()
+    const meses = new Map()
+    const total = { ventas: 0, gasto: 0 }
+
+    for (const [y, m, i, tp, flags, monto] of centroCube) {
+      if (f.years && !f.years.has(y)) continue
+      if (f.months && !f.months.has(m)) continue
+      if (f.economico && flags & 1) continue
+      const c = i >= 0 ? centrosDict[i] : { id: '', nombre: 'Sin centro de negocio', area: '' }
+      if (wantArea && !wantArea.has(fold(c.area))) continue
+      if (wantCentro && !wantCentro.has(c.id)) continue
+
+      let row = centros.get(c.id)
+      if (!row) centros.set(c.id, (row = { ...c, ventas: 0, gasto: 0 }))
+      const ym = `${y}-${String(m).padStart(2, '0')}`
+      let mes = meses.get(ym)
+      if (!mes) meses.set(ym, (mes = { ym, year: y, month: m, ventas: 0, gasto: 0 }))
+      const k = tp === 0 ? 'ventas' : 'gasto'
+      row[k] += monto
+      mes[k] += monto
+      total[k] += monto
+    }
+
+    const fin = (r) => ({ ...r, resultado: r.ventas + r.gasto, margen: ratio(r.ventas + r.gasto, r.ventas) })
+    return {
+      centros: [...centros.values()].map(fin),
+      mensual: [...meses.values()].sort((a, b) => a.ym.localeCompare(b.ym)).map(fin),
+      total: fin(total),
+    }
+  }
+
+  const sortEs = (arr) => [...arr].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'))
+  const years = [...new Set([...realYears, ...pptoYears])].sort((a, b) => a - b)
 
   return {
     aggregate,
     totals,
+    estado,
+    estadoMensual,
+    porCentro,
+    comparableYears,
     dict,
-    years: [...years].sort((a, b) => a - b),
-    areas: [...dict.areas].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es')),
-    tiposGasto: [...dict.tiposGasto].filter(Boolean).sort(),
-    clasifs: [...dict.clasifs].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es')),
-    aliases: [...dict.aliases].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es')),
+    centros: centrosDict,
+    years,
+    latestYear: realYears.size ? Math.max(...realYears) : years.at(-1),
+    pptoYears: [...pptoYears].sort(),
+    // Primero las áreas de negocio (en su orden), luego las generales.
+    areas: [
+      ...AREAS_NEGOCIO.map((a) => a.nombre),
+      ...sortEs(dict.areas.filter((a) => !esAreaNegocio(a))),
+    ],
+    tiposGasto: sortEs(dict.tiposGasto),
+    clasifs: sortEs(dict.clasifs),
+    aliases: sortEs(dict.aliases),
   }
 }

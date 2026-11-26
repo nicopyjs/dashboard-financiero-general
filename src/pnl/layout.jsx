@@ -1,50 +1,84 @@
 import { useState } from 'react'
-import { usePnl } from './PnlProvider'
-import { SlicerPanel } from './ui'
+import { usePnl, usePageFilters } from './PnlProvider'
+import { FilterBar } from './filters'
+import { periodo, fecha } from './format'
 
 export const ROUTES = [
-  { path: '', label: 'Inicio' },
+  { path: '', label: 'Utilidad por área' },
+  { path: 'eerr-area', label: 'Resultado por área' },
+  { path: 'eerr-empresa', label: 'Resultado empresa' },
   { path: 'ingresos', label: 'Ingresos' },
   { path: 'ingresos-detalle', label: 'Detalle ingresos' },
   { path: 'egresos', label: 'Egresos' },
   { path: 'egresos-detalle', label: 'Detalle egresos' },
-  { path: 'eerr-area', label: 'EERR por área' },
-  { path: 'eerr-empresa', label: 'EERR empresa' },
-  { path: 'resumen', label: 'Resumen por centro' },
+  { path: 'resumen', label: 'Centros de negocio' },
 ]
+
+function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const toggle = () => {
+    const next = !dark
+    document.documentElement.classList.toggle('dark', next)
+    try {
+      localStorage.setItem('neb-tema', next ? 'dark' : 'light')
+    } catch {
+      /* almacenamiento bloqueado: el cambio dura hasta recargar */
+    }
+    setDark(next)
+  }
+  return [dark, toggle]
+}
+
+const SOL = 'M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z'
+const LUNA = 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z'
+
+function ThemeToggle() {
+  const [dark, toggle] = useTheme()
+  const label = dark ? 'Modo claro' : 'Modo oscuro'
+  return (
+    <button type="button" onClick={toggle} className="btn flex items-center gap-2" aria-label={`Cambiar a ${label.toLowerCase()}`}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={dark ? SOL : LUNA} />
+      </svg>
+      <span className="hidden sm:inline">{label}</span>
+    </button>
+  )
+}
 
 export function NavBar({ route }) {
   const { meta, error, reload } = usePnl()
-  const updated = meta?.generatedAt
-    ? new Date(meta.generatedAt).toLocaleString('es-CL', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+  const leido = meta?.generatedAt
+    ? new Date(meta.generatedAt).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : '—'
 
   return (
-    <header className="bg-surface border-b border-elevated">
-      <div className="flex items-center justify-between gap-4 px-6 py-3">
+    <header className="bg-surface border-b border-border">
+      <div className="max-w-screen-2xl mx-auto flex items-center justify-between gap-4 px-4 sm:px-6 py-3">
         <a href="#/" className="flex items-center gap-3 min-w-0">
           <img src="/logo-neb.png" alt="NEB Chile" className="h-9 w-auto rounded-lg" />
           <div className="min-w-0">
-            <p className="text-txt-primary font-semibold leading-tight">NEB Chile</p>
-            <p className="text-txt-secondary text-xs">Análisis Estado de Resultado</p>
+            <p className="text-txt-primary font-bold leading-tight">NEB Chile</p>
+            <p className="text-txt-secondary text-xs truncate">Estado de resultado</p>
           </div>
         </a>
-        <div className="text-right text-xs shrink-0">
-          <p className="text-txt-secondary">Datos al</p>
-          <p className="text-txt-primary font-medium tabular-nums">{updated}</p>
-          {error && (
-            <button onClick={reload} className="text-accent-amber hover:underline">
-              Error al actualizar · reintentar
-            </button>
-          )}
+        <div className="flex items-center gap-4">
+          <div className="text-right text-xs">
+            <p className="text-txt-primary font-medium tabular-nums whitespace-nowrap">
+              <span className="hidden sm:inline">Movimientos al </span>
+              <span className="sm:hidden">Al </span>
+              {fecha(meta?.stats?.lastDate)}
+            </p>
+            <p className="text-txt-secondary tabular-nums hidden sm:block">Leído {leido}</p>
+            {error && (
+              <button type="button" onClick={reload} className="text-accent-amber hover:underline">
+                Error al actualizar · reintentar
+              </button>
+            )}
+          </div>
+          <ThemeToggle />
         </div>
       </div>
-      <nav className="flex gap-1 px-4 overflow-x-auto" aria-label="Páginas">
+      <nav className="max-w-screen-2xl mx-auto flex gap-1 px-2 sm:px-4 overflow-x-auto" aria-label="Páginas">
         {ROUTES.map((r) => {
           const active = r.path === route
           return (
@@ -52,10 +86,10 @@ export function NavBar({ route }) {
               key={r.path}
               href={`#/${r.path}`}
               aria-current={active ? 'page' : undefined}
-              className={`px-3 py-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
+              className={`px-3 py-2.5 text-sm whitespace-nowrap border-b-2 transition-colors ${
                 active
-                  ? 'border-accent-blue text-txt-primary'
-                  : 'border-transparent text-txt-secondary hover:text-txt-primary'
+                  ? 'border-accent-blue text-txt-primary font-semibold'
+                  : 'border-transparent text-txt-secondary hover:text-txt-primary hover:border-border'
               }`}
             >
               {r.label}
@@ -67,28 +101,20 @@ export function NavBar({ route }) {
   )
 }
 
-/** Página con panel de filtros a la izquierda, como en el reporte original. */
-export function PageFrame({ title, slicers, children }) {
-  const [open, setOpen] = useState(false)
+/** Encabezado de página + barra con los filtros propios de la pestaña. */
+export function PageFrame({ page, title, description, fields, soloAreasNegocio, children }) {
+  const { filters } = usePageFilters(page)
   return (
-    <div className="px-4 sm:px-6 py-6 max-w-screen-2xl mx-auto w-full">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-txt-primary text-lg font-semibold">{title}</h1>
-        {/* En pantallas angostas los filtros se despliegan a demanda. */}
-        <button
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          className="lg:hidden px-3 py-1.5 text-xs rounded-lg border border-elevated text-txt-secondary hover:text-txt-primary"
-        >
-          {open ? 'Ocultar filtros' : 'Filtros'}
-        </button>
+    <div className="px-4 sm:px-6 py-5 max-w-screen-2xl mx-auto w-full space-y-4">
+      <div>
+        <h1 className="text-txt-primary text-xl font-bold tracking-tight">{title}</h1>
+        <p className="text-txt-secondary text-sm mt-0.5">
+          {description} — <span className="text-txt-primary font-medium">{periodo(filters)}</span>
+          {filters.vista ? ' · sin provisiones' : ''}
+        </p>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-4">
-        <div className={open ? 'block' : 'hidden lg:block'}>
-          <SlicerPanel show={slicers} />
-        </div>
-        <div className="space-y-4 min-w-0">{children}</div>
-      </div>
+      <FilterBar page={page} fields={fields} soloAreasNegocio={soloAreasNegocio} />
+      {children}
     </div>
   )
 }

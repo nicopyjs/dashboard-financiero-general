@@ -9,12 +9,24 @@ Google Sheets / Drive (Defontana vía ETL) y se leen en el servidor con una Serv
 Google Sheets / Drive ──(Service Account)──▶ api/*.js (Vercel Functions) ──▶ React (Vite)
 ```
 
-- `api/_lib/` — cliente de Google, reglas de negocio (`rules.js`), carga y cubo (`model.js`), presupuesto (`ppto.js`).
-- `api/pnl.js` — cubo agregado + presupuesto + diccionarios.
-- `api/detalle.js` — drill-down por comprobante (Detalle egresos) y por cuenta (EERR por área).
-- `src/pnl/measures.js` — las 25 medidas DAX del modelo original, calculadas en el navegador.
-- `src/pnl/*Pages.jsx` — páginas: Ingresos, Detalle ingresos, Egresos, Detalle egresos, EERR por área, EERR empresa.
-- `src/App.jsx` — dashboard anterior ("Resumen por centro", lee un CSV publicado). Se mantiene en `#/resumen`.
+- `api/_lib/` — cliente de Google (con reintentos por cuota), reglas de negocio (`rules.js`), carga y cubos (`model.js`), presupuesto (`ppto.js`).
+- `api/pnl.js` — cubo agregado, cubo por centro de negocio, presupuesto y diccionarios.
+- `api/detalle.js` — drill-down: por comprobante, por cuenta o movimiento a movimiento (paginado).
+- `src/pnl/measures.js` — medidas y estado de resultado por área, calculados en el navegador.
+- `src/pnl/*Page(s).jsx` — Utilidad por área (inicio), Resultado por área, Resultado empresa, Ingresos, Egresos, sus detalles y Centros de negocio.
+- Cada pestaña guarda sus propios filtros. El tema claro/oscuro se define con variables CSS en `src/index.css`.
+
+## Estado de resultado
+
+```
+Ventas del área − Gasto directo            = Utilidad bruta   (margen bruto % = utilidad bruta / ventas)
+Utilidad bruta  − Gasto indirecto          = Utilidad del área
+Σ utilidad (SST, RCT, INT, TYP, RBP, ING)
+  + neto de centros generales (GNN, GNR)
+  + movimientos sin centro de negocio      = Resultado de la empresa  (= ingresos − gastos contables)
+```
+
+Gasto indirecto del área = todo su gasto que no está clasificado como directo.
 
 ## Fuentes
 
@@ -45,7 +57,11 @@ node scripts/validate.mjs      # compara contra scripts/baseline.mjs (local, no 
 - `Tipo_Plan_Cuenta` sale del primer dígito del código de cuenta (3 = Ganancia, 4 = Gasto).
 - `Monto_EERR` = crédito si existe, si no débito × −1 (solo Ganancia/Gasto).
 - `TipoGasto`: manda `Clasificacion_manoObra` del plan; si no, centro `GN…` = Administrativo,
-  centro con "General" = Indirecto, resto = Directo. DAX no distingue mayúsculas
+  centro general del área (código `XXXGNR…`) = Indirecto, resto = Directo. "TYP - General Prieto"
+  es una obra, por lo tanto Directo. DAX no distingue mayúsculas
   ("Gasto directo" = "Gasto Directo"); aquí se normaliza.
 - El filtro **Provisiones** reemplaza a la "vista" del reporte original: **Sin provisiones** (antes Económico) excluye la cuenta `3110101002`; **Con provisiones** (antes Financiero) incluye todas.
+- Excepción fijada en `rules.js` (`TIPO_POR_CUENTA`): Plataformas digitales (`4510301020`) es Gasto
+  Indirecto aunque la hoja del plan diga Directo. Power BI sigue leyendo la hoja.
 - El presupuesto de ganancias no depende de tipo de gasto ni de clasificación.
+- Las desviaciones comparan solo los años que tienen presupuesto cargado.

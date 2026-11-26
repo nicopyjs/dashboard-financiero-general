@@ -88,7 +88,7 @@ export function loadCentros() {
   })
 }
 
-/** Centros TYP: existen en los movimientos pero no en la hoja maestra. */
+/** Respaldo para centros TYP que estén en los movimientos y no en la hoja maestra. */
 function centroPorPrefijo(centroId) {
   if (!String(centroId).toUpperCase().startsWith('TYP')) return undefined
   // TYPGNR... es el general del área (como "General" en Instalaciones etc.) -> gasto indirecto.
@@ -115,11 +115,21 @@ function loadDetailSheet(sheetName, ttl) {
 
 async function loadAllDetails() {
   const thisYear = new Date().getFullYear()
-  const jobs = TABS.histYears.map((y) =>
-    loadDetailSheet(`hist_details_${y}`, y >= thisYear ? TTL.live : TTL.closedYear)
-  )
+  const jobs = []
+  for (let y = TABS.firstYear; y <= Math.max(thisYear, TABS.lastKnownYear); y++) {
+    const job = loadDetailSheet(`hist_details_${y}`, y >= thisYear ? TTL.live : TTL.closedYear)
+    jobs.push(
+      y <= TABS.lastKnownYear
+        ? job
+        : job.catch((err) => {
+            // Google responde "Unable to parse range" si la pestaña no existe.
+            if (/unable to parse range/i.test(err.message)) return null
+            throw err
+          })
+    )
+  }
   jobs.push(loadDetailSheet(TABS.recent, TTL.live))
-  return Promise.all(jobs)
+  return (await Promise.all(jobs)).filter(Boolean)
 }
 
 // --- Construcción del cubo -------------------------------------------------
@@ -185,6 +195,8 @@ export function loadModel() {
     }
     const intern = (kind, value) => {
       if (isBlank(value)) return -1
+      // El presupuesto escribe algunas áreas con espacios dobles.
+      if (kind === 'areas') value = String(value).replace(/\s+/g, ' ').trim()
       const k = kind === 'areas' ? fold(value) : String(value)
       let i = idx[kind].get(k)
       if (i === undefined) {
@@ -201,6 +213,21 @@ export function loadModel() {
 
     const cube = new Map()
     const lines = []
+    // Cubo por centro de negocio: [año, mes, centro, tipoPlan, flags, monto]
+    const centroCube = new Map()
+    const centroList = []
+    const centroIdx = new Map()
+    const internCentro = (id, centro) => {
+      if (!centro) return -1
+      let i = centroIdx.get(id)
+      if (i === undefined) {
+        i = centroList.length
+        centroList.push({ id, nombre: centro.description.replace(/\s+/g, ' '), area: centro.area })
+        centroIdx.set(id, i)
+      }
+      return i
+    }
+    let lastDate = ''
 
     for (const r of seen.values()) {
       const tipoPlan = tipoPlanCuenta(r.accountCode)
@@ -213,7 +240,9 @@ export function loadModel() {
       const area = centro?.area || ''
       const tg = tipoGasto({
         tipoPlan,
+        accountCode: r.accountCode,
         centroDescripcion: centro?.description,
+        centroId: r.centroId,
         clasifManoObra: cuenta?.clasifManoObra,
       })
 
@@ -234,6 +263,16 @@ export function loadModel() {
       }
       row[8] += monto
 
+      const cenI = internCentro(r.centroId, centro)
+      const cck = `${r.date.y}|${r.date.m}|${cenI}|${tp}|${flags}`
+      let crow = centroCube.get(cck)
+      if (!crow) {
+        crow = [r.date.y, r.date.m, cenI, tp, flags, 0]
+        centroCube.set(cck, crow)
+      }
+      crow[5] += monto
+      if (r.date.iso > lastDate) lastDate = r.date.iso
+
       lines.push({
         y: r.date.y,
         m: r.date.m,
@@ -247,11 +286,16 @@ export function loadModel() {
         monto,
         cuenta: cuenta?.descripcion ?? '',
         centro: centro?.description ?? '',
+        tipoDoc: r.voucherType,
+        numero: r.voucherNumber,
+        glosa: r.comment,
+        codigoCuenta: r.accountCode,
         // InfoComprobante solo existe cuando hay área.
         info: area ? `${r.voucherType}-${r.voucherNumber}-${r.comment}` : '',
       })
     }
     stats.lines = lines.length
+    stats.lastDate = lastDate
 
     // Presupuesto: mismas dimensiones que los hechos (área, tipo, clasificación).
     const pGan = new Map()
@@ -272,9 +316,12 @@ export function loadModel() {
       pGas.set(k, row)
     }
 
+    dict.centros = centroList
+
     return {
       dict,
       cube: [...cube.values()],
+      centroCube: [...centroCube.values()],
       ppto: { ganancias: [...pGan.values()], gastos: [...pGas.values()] },
       lines,
       stats,

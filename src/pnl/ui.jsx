@@ -1,237 +1,120 @@
 import { useMemo, useState } from 'react'
-import { usePnl } from './PnlProvider'
 import { derive, emptyParts, MESES } from './measures'
-import { formatCLP } from '../utils/formatters'
-
-export const COLORS = {
-  ventas: '#3b82f6',
-  gasto: '#f43f5e',
-  ppto: '#f59e0b',
-  ok: '#20be0f', // verde de la matriz de gastos del reporte original
-  bad: '#ff0000',
-  gold: '#e6c029',
-  // Sin ámbar: ese color es exclusivo del presupuesto.
-  series: ['#3b82f6', '#10b981', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'],
-}
-
-export const MES_CORTO = MESES.map((m) => m.slice(0, 3))
-
-export const fmtPct = (n) => `${(n * 100).toFixed(2)} %`
-
-export const tickFmt = (v) => {
-  const abs = Math.abs(v)
-  const sign = v < 0 ? '-' : ''
-  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(1)}B`
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(0)}M`
-  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(0)}K`
-  return `${sign}$${abs}`
-}
-
-export const axisProps = {
-  tick: { fill: '#64748b', fontSize: 10 },
-  axisLine: false,
-  tickLine: false,
-}
+import { clp, pct } from './format'
 
 // --- Contenedores ----------------------------------------------------------
 
-export function Panel({ title, subtitle, children, className = '', delay = 0 }) {
+export function Panel({ title, subtitle, actions, children, className = '' }) {
   return (
-    <section
-      className={`bg-surface border border-elevated rounded-xl p-4 animate-fade-slide-up ${className}`}
-      style={{ animationDelay: `${delay}ms` }}
-    >
-      {title && <h2 className="text-txt-primary text-sm font-semibold">{title}</h2>}
-      {subtitle && <p className="text-txt-secondary text-xs mt-0.5">{subtitle}</p>}
-      <div className={title ? 'mt-4' : ''}>{children}</div>
+    <section className={`card p-4 sm:p-5 min-w-0 ${className}`}>
+      {(title || actions) && (
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            {title && <h2 className="text-txt-primary text-sm font-semibold">{title}</h2>}
+            {subtitle && <p className="text-txt-secondary text-xs mt-1">{subtitle}</p>}
+          </div>
+          {actions}
+        </div>
+      )}
+      {children}
     </section>
   )
 }
 
 export function Empty({ children = 'Sin datos para la selección actual' }) {
   return (
-    <div className="flex items-center justify-center h-48 text-txt-secondary text-sm text-center px-4">
+    <div className="flex items-center justify-center h-40 text-txt-secondary text-sm text-center px-4">
       {children}
     </div>
   )
 }
 
-export function ChartTooltip({ active, payload, label, valueFormat = formatCLP }) {
-  if (!active || !payload?.length) return null
+export function Aviso({ children, tone = 'info' }) {
+  const color = tone === 'warn' ? 'border-accent-amber/50 text-accent-amber' : 'border-border text-txt-secondary'
+  return <p className={`border rounded-lg px-3 py-2 text-xs bg-surface ${color}`}>{children}</p>
+}
+
+export function Loader() {
   return (
-    <div className="bg-[#0a1628] border border-accent-blue/20 rounded-xl p-3 shadow-2xl text-xs min-w-[200px]">
-      <p className="text-txt-secondary mb-2 font-semibold uppercase tracking-wider">{label}</p>
-      <div className="space-y-1">
-        {payload.map((p) => (
-          <div key={p.dataKey} className="flex justify-between gap-6">
-            <span className="flex items-center gap-2 text-txt-secondary">
-              <span className="w-2 h-2 rounded-sm inline-block" style={{ background: p.color || p.fill }} />
-              {p.name}
-            </span>
-            <span className="text-txt-primary font-semibold tabular-nums">{valueFormat(p.value, p)}</span>
-          </div>
-        ))}
-      </div>
+    <div className="flex flex-col items-center justify-center min-h-screen gap-4" role="status">
+      <div className="w-12 h-12 rounded-full border-2 border-border border-t-accent-blue animate-spin" />
+      <p className="text-txt-secondary text-sm font-medium">Cargando datos contables…</p>
     </div>
   )
 }
 
-// --- Slicers ---------------------------------------------------------------
+/** Color de texto para un resultado: verde si suma, rojo si resta. */
+export const signo = (v) =>
+  // Umbral chico: sirve para pesos y también para razones (0,15 = 15%).
+  v == null || Math.abs(v) < 0.0005 ? 'text-txt-secondary' : v > 0 ? 'text-accent-green' : 'text-accent-red'
 
-function SlicerList({ title, options, selected, onChange, maxHeight = 'max-h-40' }) {
-  const set = new Set(selected.map(String))
-  const toggle = (value) => {
-    const next = new Set(set)
-    next.has(String(value)) ? next.delete(String(value)) : next.add(String(value))
-    const original = options.filter((o) => next.has(String(o.value))).map((o) => o.value)
-    onChange(original)
-  }
+/**
+ * Tarjeta de indicador. `tone` fuerza el color del valor; `signed` lo colorea
+ * según el signo.
+ */
+export function Kpi({ title, value, format = clp, detail, signed = false, tone, highlight = false }) {
+  const color = tone ?? (signed ? signo(value) : 'text-txt-primary')
   return (
-    <div>
-      <div className="flex items-center justify-between mb-1.5">
-        <p className="text-txt-secondary text-[11px] font-semibold uppercase tracking-wider">{title}</p>
-        {selected.length > 0 && (
-          <button
-            onClick={() => onChange([])}
-            className="text-[11px] text-accent-blue hover:underline"
-          >
-            Limpiar
-          </button>
-        )}
-      </div>
-      <div className={`border border-elevated rounded-lg overflow-y-auto ${maxHeight} bg-base/40`}>
-        {options.length === 0 && <p className="text-txt-secondary text-xs p-2">Sin opciones</p>}
-        {options.map((o) => {
-          const on = set.has(String(o.value))
-          return (
-            <label
-              key={o.value}
-              className={`flex items-center gap-2 px-2 py-1 text-xs cursor-pointer hover:bg-elevated/60 ${
-                on ? 'text-txt-primary' : 'text-txt-secondary'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={on}
-                onChange={() => toggle(o.value)}
-                className="accent-[#3b82f6]"
-              />
-              <span className="truncate">{o.label}</span>
-            </label>
-          )
-        })}
-      </div>
+    <div className={`card p-3 sm:p-4 min-w-0 ${highlight ? 'border-accent-blue/60 ring-1 ring-accent-blue/30' : ''}`}>
+      <p className="text-txt-secondary text-[11px] font-semibold uppercase tracking-wider">{title}</p>
+      <p className={`${color} text-[length:clamp(13px,3.6vw,20px)] 2xl:text-2xl font-bold tabular-nums whitespace-nowrap mt-1.5`}>{format(value)}</p>
+      {detail && <p className="text-txt-secondary text-xs mt-1">{detail}</p>}
     </div>
   )
 }
 
-// En el modelo original esto era "Financiero" / "Económico": en la práctica solo
-// incluye o excluye los movimientos de la cuenta de provisiones (3110101002).
-// Internamente el valor '' = con provisiones y 'Económico' = sin provisiones.
-function VistaSlicer({ value, onChange }) {
-  const options = [
-    { v: '', label: 'Con provisiones' },
-    { v: 'Económico', label: 'Sin provisiones' },
-  ]
-  const current = value === 'Económico' ? 'Económico' : ''
+// --- Estado de resultado en tabla -------------------------------------------
+
+/**
+ * rows: [{ label, real, ppto?, cmp?, strong?, indent?, base? }]
+ *   real  = monto del período filtrado (gastos en negativo)
+ *   base  = ventas sobre las que se calcula el % de esa fila (por defecto, `base`)
+ *   ppto / cmp = presupuesto y real de los años que tienen presupuesto
+ * La desviación es cmp − ppto: positiva siempre es favorable.
+ */
+export function Statement({ rows, base, showPpto }) {
   return (
-    <div>
-      <p className="text-txt-secondary text-[11px] font-semibold uppercase tracking-wider mb-1.5">Provisiones</p>
-      <div className="flex rounded-lg border border-elevated overflow-hidden">
-        {options.map((o) => (
-          <button
-            key={o.v}
-            onClick={() => onChange(o.v)}
-            aria-pressed={current === o.v}
-            className={`flex-1 px-2 py-1.5 text-xs transition-colors ${
-              current === o.v
-                ? 'bg-accent-blue text-white'
-                : 'text-txt-secondary hover:bg-elevated/60'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm tabular-nums">
+        <thead>
+          <tr className="text-[11px] uppercase tracking-wider text-txt-secondary border-b border-border">
+            <th className="text-left font-semibold py-2 pr-3">Concepto</th>
+            <th className="text-right font-semibold py-2 px-3">Real</th>
+            <th className="text-right font-semibold py-2 px-3 whitespace-nowrap">% ventas</th>
+            {showPpto && <th className="text-right font-semibold py-2 px-3">Presupuesto</th>}
+            {showPpto && <th className="text-right font-semibold py-2 pl-3">Desviación</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const dev = r.ppto == null ? null : r.cmp - r.ppto
+            return (
+              <tr key={r.label} className={`border-b border-border/60 ${r.strong ? 'bg-elevated/60 font-semibold' : ''}`}>
+                <th
+                  scope="row"
+                  className={`text-left py-2 pr-3 ${r.strong ? 'font-semibold text-txt-primary pl-2' : r.indent ? 'font-normal text-txt-secondary text-xs' : 'font-normal text-txt-primary'}`}
+                  style={r.indent ? { paddingLeft: r.indent * 20 } : undefined}
+                >
+                  {r.label}
+                </th>
+                <td className={`text-right py-2 px-3 whitespace-nowrap ${r.strong ? signo(r.real) : r.indent ? 'text-txt-secondary text-xs' : 'text-txt-primary'}`}>
+                  {clp(r.real)}
+                </td>
+                <td className="text-right py-2 px-3 text-txt-secondary text-xs">
+                  {(r.base ?? base) > 0 ? pct((r.strong ? r.real : Math.abs(r.real)) / (r.base ?? base)) : '—'}
+                </td>
+                {showPpto && (
+                  <td className="text-right py-2 px-3 whitespace-nowrap text-txt-secondary">{r.ppto == null ? '—' : clp(r.ppto)}</td>
+                )}
+                {showPpto && (
+                  <td className={`text-right py-2 pl-3 whitespace-nowrap ${signo(dev)}`}>{clp(dev)}</td>
+                )}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
-  )
-}
-
-/** Panel lateral de slicers. `show` elige cuáles aplican a la página. */
-export function SlicerPanel({ show }) {
-  const { engine, filters, patchFilters, resetFilters } = usePnl()
-  const has = (k) => show.includes(k)
-  const active =
-    filters.years.length +
-      filters.months.length +
-      filters.areas.length +
-      filters.tipos.length +
-      filters.clasifs.length +
-      filters.aliases.length +
-      (filters.vista ? 1 : 0) >
-    0
-
-  return (
-    <aside className="bg-surface border border-elevated rounded-xl p-4 space-y-4 lg:sticky lg:top-4 self-start animate-fade-slide-up">
-      <div className="flex items-center justify-between">
-        <h2 className="text-txt-primary text-sm font-semibold">Filtros</h2>
-        {active && (
-          <button onClick={resetFilters} className="text-xs text-accent-blue hover:underline">
-            Limpiar todo
-          </button>
-        )}
-      </div>
-      {has('vista') && <VistaSlicer value={filters.vista} onChange={(v) => patchFilters({ vista: v })} />}
-      {has('year') && (
-        <SlicerList
-          title="Año"
-          options={engine.years.map((y) => ({ value: y, label: String(y) }))}
-          selected={filters.years}
-          onChange={(years) => patchFilters({ years })}
-        />
-      )}
-      {has('month') && (
-        <SlicerList
-          title="Mes"
-          options={MESES.map((m, i) => ({ value: i + 1, label: m }))}
-          selected={filters.months}
-          onChange={(months) => patchFilters({ months })}
-        />
-      )}
-      {has('area') && (
-        <SlicerList
-          title="Área"
-          options={engine.areas.map((a) => ({ value: a, label: a }))}
-          selected={filters.areas}
-          onChange={(areas) => patchFilters({ areas })}
-        />
-      )}
-      {has('tipo') && (
-        <SlicerList
-          title="Tipo de gasto"
-          options={engine.tiposGasto.map((a) => ({ value: a, label: a }))}
-          selected={filters.tipos}
-          onChange={(tipos) => patchFilters({ tipos })}
-          maxHeight="max-h-28"
-        />
-      )}
-      {has('clasif') && (
-        <SlicerList
-          title="Clasificación"
-          options={engine.clasifs.map((a) => ({ value: a, label: a === 'null' ? 'Sin clasificar' : a }))}
-          selected={filters.clasifs}
-          onChange={(clasifs) => patchFilters({ clasifs })}
-        />
-      )}
-      {has('alias') && (
-        <SlicerList
-          title="Alias"
-          options={engine.aliases.map((a) => ({ value: a, label: a }))}
-          selected={filters.aliases}
-          onChange={(aliases) => patchFilters({ aliases })}
-        />
-      )}
-    </aside>
   )
 }
 
@@ -252,7 +135,7 @@ const sumParts = (a, b) => {
 /**
  * rows    : filas de engine.aggregate() con las dimensiones de `levels` y _parts
  * levels  : [{ key: 'year' | 'month' | 'area' | 'tipo' | 'clasif', label }]
- * columns : [{ label, get(m) , fmt, tone?(m, value), leaf?(leaf) }]
+ * columns : [{ label, get(m), fmt, tone?(m, value) -> clase, leaf?(leaf) }]
  * leaves  : { items, keyOf(leaf) -> clave del nodo del último nivel, label(leaf) }
  */
 export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
@@ -308,7 +191,7 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
   const walk = (node) => {
     for (const child of sorted(node.children)) {
       const isLast = child.depth === levels.length - 1
-      const leafList = isLast && leafIndex ? leafIndex.get(child.leafKey) ?? [] : []
+      const leafList = isLast && leafIndex ? (leafIndex.get(child.leafKey) ?? []) : []
       const expandable = child.children.size > 0 || leafList.length > 0
       visible.push({ type: 'node', node: child, expandable })
       if (open.has(child.id)) {
@@ -316,7 +199,8 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
         leafList.slice(0, 200).forEach((l, i) =>
           visible.push({ type: 'leaf', leaf: l, id: `${child.id}#${i}`, depth: child.depth + 1 })
         )
-        if (leafList.length > 200) visible.push({ type: 'more', n: leafList.length - 200, depth: child.depth + 1 })
+        if (leafList.length > 200)
+          visible.push({ type: 'more', id: `${child.id}#more`, n: leafList.length - 200, depth: child.depth + 1 })
       }
     }
   }
@@ -339,24 +223,25 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
   if (!rows.length) return <Empty />
 
   const total = derive(tree.parts)
+  const indent = (depth) => ({ paddingLeft: 12 + depth * 18 })
 
   return (
     <div>
-      <div className="flex gap-3 mb-2 text-xs">
-        <button className="text-accent-blue hover:underline" onClick={() => setOpen(new Set(allIds))}>
+      <div className="flex gap-4 mb-2 text-xs">
+        <button type="button" className="text-accent-blue hover:underline" onClick={() => setOpen(new Set(allIds))}>
           Expandir todo
         </button>
-        <button className="text-accent-blue hover:underline" onClick={() => setOpen(new Set())}>
+        <button type="button" className="text-accent-blue hover:underline" onClick={() => setOpen(new Set())}>
           Contraer todo
         </button>
       </div>
-      <div className="overflow-auto max-h-[560px] border border-elevated rounded-lg">
+      <div className="tabla max-h-[560px]">
         <table className="w-full text-xs tabular-nums">
-          <thead className="sticky top-0 bg-elevated text-txt-secondary">
+          <thead>
             <tr>
-              <th className="text-left font-semibold px-3 py-2">{firstColLabel ?? levels[0]?.label}</th>
+              <th className="text-left">{firstColLabel ?? levels[0]?.label}</th>
               {columns.map((c) => (
-                <th key={c.label} className="text-right font-semibold px-3 py-2 whitespace-nowrap">
+                <th key={c.label} className="text-right">
                   {c.label}
                 </th>
               ))}
@@ -366,12 +251,8 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
             {visible.map((v) => {
               if (v.type === 'more') {
                 return (
-                  <tr key={`more-${v.depth}-${v.n}`} className="border-t border-elevated/60">
-                    <td
-                      className="px-3 py-1.5 text-txt-secondary italic"
-                      style={{ paddingLeft: 12 + v.depth * 16 }}
-                      colSpan={columns.length + 1}
-                    >
+                  <tr key={v.id}>
+                    <td className="italic text-txt-secondary" style={indent(v.depth)} colSpan={columns.length + 1}>
                       … {v.n} comprobantes más (acota con los filtros)
                     </td>
                   </tr>
@@ -379,12 +260,12 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
               }
               if (v.type === 'leaf') {
                 return (
-                  <tr key={v.id} className="border-t border-elevated/60 text-txt-secondary">
-                    <td className="px-3 py-1.5 truncate max-w-[420px]" style={{ paddingLeft: 12 + v.depth * 16 }} title={leaves.label(v.leaf)}>
+                  <tr key={v.id} className="text-txt-secondary">
+                    <td className="truncate max-w-[460px]" style={indent(v.depth)} title={leaves.label(v.leaf)}>
                       {leaves.label(v.leaf)}
                     </td>
                     {columns.map((c) => (
-                      <td key={c.label} className="px-3 py-1.5 text-right">
+                      <td key={c.label} className="text-right whitespace-nowrap">
                         {c.leaf ? c.fmt(c.leaf(v.leaf)) : ''}
                       </td>
                     ))}
@@ -394,21 +275,26 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
               const { node, expandable } = v
               const m = derive(node.parts)
               return (
-                <tr key={node.id} className="border-t border-elevated/60 hover:bg-elevated/30">
-                  <td className="px-3 py-1.5 text-txt-primary" style={{ paddingLeft: 12 + node.depth * 16 }}>
+                <tr key={node.id}>
+                  <td className="text-txt-primary whitespace-nowrap" style={indent(node.depth)}>
                     {expandable ? (
-                      <button onClick={() => toggle(node.id)} className="mr-1.5 text-txt-secondary hover:text-txt-primary w-3 inline-block">
-                        {open.has(node.id) ? '▾' : '▸'}
+                      <button
+                        type="button"
+                        onClick={() => toggle(node.id)}
+                        aria-expanded={open.has(node.id)}
+                        className="font-medium hover:text-accent-blue"
+                      >
+                        <span className="inline-block w-4 text-txt-secondary">{open.has(node.id) ? '▾' : '▸'}</span>
+                        {levelLabel(node.levelKey, node.raw)}
                       </button>
                     ) : (
-                      <span className="mr-1.5 w-3 inline-block" />
+                      <span className="pl-4">{levelLabel(node.levelKey, node.raw)}</span>
                     )}
-                    {levelLabel(node.levelKey, node.raw)}
                   </td>
                   {columns.map((c) => {
                     const val = c.get(m)
                     return (
-                      <td key={c.label} className="px-3 py-1.5 text-right" style={c.tone ? { color: c.tone(m, val) } : undefined}>
+                      <td key={c.label} className={`text-right whitespace-nowrap ${c.tone?.(m, val) ?? 'text-txt-primary'}`}>
                         {c.fmt(val)}
                       </td>
                     )
@@ -416,65 +302,22 @@ export function TreeTable({ rows, levels, columns, leaves, firstColLabel }) {
                 </tr>
               )
             })}
-            <tr className="border-t-2 border-elevated bg-elevated/40 font-semibold text-txt-primary sticky bottom-0">
-              <td className="px-3 py-2">Total</td>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td>
               {columns.map((c) => {
                 const val = c.get(total)
                 return (
-                  <td key={c.label} className="px-3 py-2 text-right" style={c.tone ? { color: c.tone(total, val) } : undefined}>
+                  <td key={c.label} className={`text-right whitespace-nowrap ${c.tone?.(total, val) ?? ''}`}>
                     {c.fmt(val)}
                   </td>
                 )
               })}
             </tr>
-          </tbody>
+          </tfoot>
         </table>
       </div>
     </div>
   )
 }
-
-// --- Cascada del estado de resultados (reemplaza los embudos de Power BI) --
-
-/**
- * rows: [{ label, value, indent?, strong? }]. Un embudo no admite valores
- * negativos (los gastos lo son), por eso se dibuja como barras horizontales
- * con la misma escala para real y presupuesto.
- */
-export function Cascade({ title, rows, scale, accent = COLORS.ventas }) {
-  const max = scale ?? Math.max(1, ...rows.map((r) => Math.abs(r.value)))
-  return (
-    <div>
-      {title && <h3 className="text-txt-primary text-xs font-semibold uppercase tracking-wider mb-3">{title}</h3>}
-      <div className="space-y-2">
-        {rows.map((r) => {
-          const pct = Math.min(100, (Math.abs(r.value) / max) * 100)
-          const negative = r.value < 0
-          const color = r.strong ? (negative ? COLORS.gasto : COLORS.gold) : negative ? COLORS.gasto : accent
-          return (
-            <div key={r.label} style={{ paddingLeft: (r.indent ?? 0) * 16 }}>
-              <div className="flex justify-between items-baseline gap-3 text-xs">
-                <span className={r.strong ? 'text-txt-primary font-semibold' : 'text-txt-secondary'}>{r.label}</span>
-                <span
-                  className="tabular-nums font-semibold"
-                  style={{ color: r.strong ? (negative ? COLORS.gasto : COLORS.gold) : '#f1f5f9' }}
-                >
-                  {formatCLP(r.value)}
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-elevated mt-1 overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${pct}%`, background: color, opacity: r.strong ? 1 : 0.8 }}
-                />
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-export const cascadeScale = (...groups) =>
-  Math.max(1, ...groups.flat().map((r) => Math.abs(r.value)))

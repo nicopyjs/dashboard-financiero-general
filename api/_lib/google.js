@@ -24,27 +24,44 @@ function getAuth() {
   return authClient
 }
 
+/**
+ * Sheets limita las lecturas por minuto (error 429). Se reintenta con espera
+ * creciente; el total (~30 s) cabe en los 60 s de la función.
+ */
+async function conReintento(llamada) {
+  for (let intento = 0; ; intento++) {
+    try {
+      return await llamada()
+    } catch (err) {
+      const status = err.response?.status ?? err.code
+      if (intento >= 4 || ![429, 500, 502, 503].includes(Number(status))) throw err
+      await new Promise((r) => setTimeout(r, 2000 * 2 ** intento + Math.random() * 500))
+    }
+  }
+}
+
 const sheetsApi = () => google.sheets({ version: 'v4', auth: getAuth() })
 const driveApi = () => google.drive({ version: 'v3', auth: getAuth() })
 
 /** Hoja completa como matriz de strings (fila 1 = encabezado). */
 export async function getSheet(spreadsheetId, range) {
-  const res = await sheetsApi().spreadsheets.values.get({
-    spreadsheetId,
-    range,
-    valueRenderOption: 'UNFORMATTED_VALUE',
-    dateTimeRenderOption: 'FORMATTED_STRING',
-  })
+  const res = await conReintento(() =>
+    sheetsApi().spreadsheets.values.get({
+      spreadsheetId,
+      range,
+      valueRenderOption: 'UNFORMATTED_VALUE',
+      dateTimeRenderOption: 'FORMATTED_STRING',
+    })
+  )
   const rows = res.data.values ?? []
   return rows.map((r) => r.map((c) => (c == null ? '' : String(c))))
 }
 
 /** Solo la fila de encabezados de una hoja. */
 export async function getHeader(spreadsheetId, sheetName) {
-  const res = await sheetsApi().spreadsheets.values.get({
-    spreadsheetId,
-    range: `'${sheetName}'!1:1`,
-  })
+  const res = await conReintento(() =>
+    sheetsApi().spreadsheets.values.get({ spreadsheetId, range: `'${sheetName}'!1:1` })
+  )
   return (res.data.values?.[0] ?? []).map((c) => String(c ?? '').trim())
 }
 
@@ -78,13 +95,15 @@ export async function getColumns(spreadsheetId, sheetName, columnNames) {
   }
   if (!ranges.length) return { columns: {}, length: 0, missing: columnNames }
 
-  const res = await sheetsApi().spreadsheets.values.batchGet({
-    spreadsheetId,
-    ranges,
-    majorDimension: 'COLUMNS',
-    valueRenderOption: 'UNFORMATTED_VALUE',
-    dateTimeRenderOption: 'FORMATTED_STRING',
-  })
+  const res = await conReintento(() =>
+    sheetsApi().spreadsheets.values.batchGet({
+      spreadsheetId,
+      ranges,
+      majorDimension: 'COLUMNS',
+      valueRenderOption: 'UNFORMATTED_VALUE',
+      dateTimeRenderOption: 'FORMATTED_STRING',
+    })
+  )
 
   const raw = (res.data.valueRanges ?? []).map((vr) => vr.values?.[0] ?? [])
   const length = raw.reduce((m, c) => Math.max(m, c.length), 0)

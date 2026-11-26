@@ -94,28 +94,49 @@ export function canonTipoGasto(s) {
 }
 
 /**
+ * Cuentas cuyo tipo de gasto se fija aquí y manda sobre el plan de cuentas.
+ * Directo es lo propio de la obra (materiales, tuberías, etc.).
+ */
+const TIPO_POR_CUENTA = {
+  '4510301020': 'Gasto Indirecto', // Plataformas digitales
+}
+
+/**
  * TipoGasto (columna calculada del modelo):
  *  - solo cuentas de Gasto
+ *  - las cuentas de TIPO_POR_CUENTA tienen tipo fijo
  *  - si el plan define Clasificacion_manoObra, manda ese valor
  *  - sin centro de negocio -> sin tipo
  *  - centro "GN..."      -> Administrativo
- *  - centro con "General" -> Indirecto
+ *  - centro general de un área -> Indirecto
  *  - resto               -> Directo
  */
-export function tipoGasto({ tipoPlan, centroDescripcion, clasifManoObra }) {
+export function tipoGasto({ tipoPlan, accountCode, centroDescripcion, centroId, clasifManoObra }) {
   if (tipoPlan !== 'Gasto') return ''
+  if (TIPO_POR_CUENTA[accountCode]) return TIPO_POR_CUENTA[accountCode]
   if (!isBlank(clasifManoObra)) return canonTipoGasto(clasifManoObra)
   if (isBlank(centroDescripcion)) return ''
   const desc = String(centroDescripcion)
   if (desc.slice(0, 2).toUpperCase() === 'GN') return 'Gasto Administrativo'
-  if (fold(desc).includes('general')) return 'Gasto Indirecto'
+  if (esCentroGeneral(centroId, desc)) return 'Gasto Indirecto'
   return 'Gasto Directo'
+}
+
+/**
+ * El centro general de un área tiene código XXXGNR... (SSTGNR, INTGNR, TYPGNR...).
+ * No basta con que el nombre diga "General": "TYP - General Prieto" es una obra
+ * (calle General Prieto) y su gasto es directo. Sin código se usa el nombre.
+ */
+export function esCentroGeneral(centroId, descripcion) {
+  if (centroId) return /^[A-Z]{3}GNR/i.test(String(centroId).trim())
+  return fold(descripcion).includes('general')
 }
 
 // --- Centros de negocio ----------------------------------------------------
 
 /** Centros_Negocio[Nombre] = MID(Description, 7, LEN-6). */
-export const centroNombre = (description) => String(description ?? '').slice(6)
+export const centroNombre = (description) =>
+  String(description ?? '').slice(6).replace(/\s+/g, ' ').trim()
 
 /** Centros_Negocio[Área]: depende del prefijo de 3 letras de la descripción. */
 export function centroArea(description) {
@@ -127,7 +148,8 @@ export function centroArea(description) {
     case 'RCT': return 'Refacciones'
     case 'SST': return 'Servicio técnico'
     case 'GNN': return centroNombre(desc)
-    case 'ING': return 'Ingenieria'
+    case 'ING': return 'Ingeniería'
+    case 'TYP': return 'TYP'
     default: return ''
   }
 }
