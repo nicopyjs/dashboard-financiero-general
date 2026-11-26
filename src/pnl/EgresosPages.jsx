@@ -7,7 +7,7 @@ import { PanelDetalle } from './tables'
 import { usePeriodoComparable } from './IngresosPages'
 import { clp, pct, fecha, etiquetaMes } from './format'
 
-const FIELDS = ['year', 'month', 'area', 'tipo', 'clasif', 'vista']
+const FIELDS = ['year', 'month', 'area', 'centro', 'tipo', 'clasif', 'alias', 'vista']
 
 const hasGasto = (r) => r._parts.gastoRaw !== 0 || r._parts.pGasto !== 0
 
@@ -57,7 +57,7 @@ export function Egresos() {
     }
   }, [engine, filters])
 
-  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters.years)
+  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters)
 
   return (
     <PageFrame page="egresos" title="Egresos" description="Gasto real contra presupuesto" fields={FIELDS}>
@@ -82,6 +82,8 @@ export function Egresos() {
           <ApiladoMensual data={stacked} series={series} />
         </Panel>
       </div>
+
+      <PanelDetalle title="Movimientos de gasto" params={{ ...paramsDetalle(filters), tp: 'gasto' }} />
     </PageFrame>
   )
 }
@@ -142,7 +144,7 @@ export function EgresosDetalle() {
     }),
     [rows]
   )
-  const { nota } = usePeriodoComparable(filters.years)
+  const { nota } = usePeriodoComparable(filters)
 
   return (
     <PageFrame page="egresos-detalle" title="Detalle de egresos" description="Del área al comprobante" fields={FIELDS}>

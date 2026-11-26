@@ -7,6 +7,7 @@ import { Egresos, EgresosDetalle } from './EgresosPages'
 import { EerrArea, EerrEmpresa } from './EerrPages'
 import { Centros } from './CentrosPage'
 import { Loader } from './ui'
+import { VentanaMovimientos } from './tables'
 
 const readRoute = () => window.location.hash.replace(/^#\/?/, '').split('?')[0]
 
@@ -36,7 +37,8 @@ const PAGES = {
 
 function Shell() {
   const route = useRoute()
-  const { status, error, reload, engine } = usePnl()
+  const { status, error, reload, engine, setMovimientos } = usePnl()
+  useEffect(() => setMovimientos(null), [route, setMovimientos])
 
   if (status === 'loading') return <Loader />
 
@@ -62,6 +64,7 @@ function Shell() {
         {/* key: cada pestaña monta de cero y no arrastra estado de la anterior. */}
         <Page key={current} />
       </main>
+      <VentanaMovimientos />
       <footer className="px-6 py-4 border-t border-border text-center">
         <p className="text-txt-secondary text-xs">
           NEB Chile · Defontana (asientos contables) vía Google Sheets{presupuesto && ` · Presupuesto ${presupuesto}`}

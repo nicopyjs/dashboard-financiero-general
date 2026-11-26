@@ -9,11 +9,9 @@ export default async function handler(req, res) {
     res.status(200).json({
       generatedAt: m.generatedAt,
       dict: m.dict,
-      // [año, mes, área, tipoPlan(0 ganancia/1 gasto), tipoGasto, clasif, alias, flags, monto]
+      // [año, mes, área, tipoPlan(0 ganancia/1 gasto), tipoGasto, clasif, alias, flags, monto, centro]
       // flags: 1 = cuenta excluida en vista Económico, 2 = cuenta MO directa
       cube: m.cube,
-      // [año, mes, índice en dict.centros (-1 = sin centro), tipoPlan, flags, monto]
-      centroCube: m.centroCube,
       ppto: m.ppto,
       stats: m.stats,
     })

@@ -48,6 +48,21 @@ export const signo = (v) =>
   // Umbral chico: sirve para pesos y también para razones (0,15 = 15%).
   v == null || Math.abs(v) < 0.0005 ? 'text-txt-secondary' : v > 0 ? 'text-accent-green' : 'text-accent-red'
 
+/** Cifra que abre sus movimientos. Sin `onClick` o en cero queda como texto. */
+export function Abrible({ onClick, value, children }) {
+  if (!onClick || value == null || Math.round(value) === 0) return children
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Ver los movimientos"
+      className="tabular-nums text-inherit font-[inherit] underline decoration-dotted decoration-1 underline-offset-4 decoration-txt-secondary/60 hover:decoration-solid hover:decoration-accent-blue hover:text-accent-blue"
+    >
+      {children}
+    </button>
+  )
+}
+
 /**
  * Tarjeta de indicador. `tone` fuerza el color del valor; `signed` lo colorea
  * según el signo.
@@ -66,28 +81,36 @@ export function Kpi({ title, value, format = clp, detail, signed = false, tone, 
 // --- Estado de resultado en tabla -------------------------------------------
 
 /**
- * rows: [{ label, real, ppto?, cmp?, strong?, indent?, base? }]
- *   real  = monto del período filtrado (gastos en negativo)
+ * rows: [{ label, real, ppto?, cmp?, prev?, strong?, indent?, base? }]
+ *   real  = monto del período filtrado (gastos en negativo); null = no calculable
  *   base  = ventas sobre las que se calcula el % de esa fila (por defecto, `base`)
  *   ppto / cmp = presupuesto y real de los años que tienen presupuesto
- * La desviación es cmp − ppto: positiva siempre es favorable.
+ *   prev  = mismo período del año anterior (columnas si hay `prevYear`)
+ *   ver / verPrev = abren los movimientos del real y del año anterior
+ * Desviación (cmp − ppto) y variación (real − prev): positivas son favorables.
  */
-export function Statement({ rows, base, showPpto }) {
+export function Statement({ rows, base, showPpto, prevYear }) {
+  const th = 'text-right font-semibold py-2 px-3 whitespace-nowrap'
+  const td = 'text-right py-2 px-3 whitespace-nowrap'
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm tabular-nums">
         <thead>
           <tr className="text-[11px] uppercase tracking-wider text-txt-secondary border-b border-border">
             <th className="text-left font-semibold py-2 pr-3">Concepto</th>
-            <th className="text-right font-semibold py-2 px-3">Real</th>
-            <th className="text-right font-semibold py-2 px-3 whitespace-nowrap">% ventas</th>
-            {showPpto && <th className="text-right font-semibold py-2 px-3">Presupuesto</th>}
-            {showPpto && <th className="text-right font-semibold py-2 pl-3">Desviación</th>}
+            <th className={th}>Real</th>
+            <th className={th}>% ventas</th>
+            {showPpto && <th className={th}>Presupuesto</th>}
+            {showPpto && <th className={th}>Desviación</th>}
+            {prevYear && <th className={th}>Real {prevYear}</th>}
+            {prevYear && <th className={th}>Var. vs {prevYear}</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
-            const dev = r.ppto == null ? null : r.cmp - r.ppto
+            const dev = r.ppto == null || r.cmp == null ? null : r.cmp - r.ppto
+            const delta = r.prev == null || r.real == null ? null : r.real - r.prev
+            const rowBase = r.base ?? base
             return (
               <tr key={r.label} className={`border-b border-border/60 ${r.strong ? 'bg-elevated/60 font-semibold' : ''}`}>
                 <th
@@ -97,17 +120,26 @@ export function Statement({ rows, base, showPpto }) {
                 >
                   {r.label}
                 </th>
-                <td className={`text-right py-2 px-3 whitespace-nowrap ${r.strong ? signo(r.real) : r.indent ? 'text-txt-secondary text-xs' : 'text-txt-primary'}`}>
-                  {clp(r.real)}
+                <td className={`${td} ${r.strong ? signo(r.real) : r.indent ? 'text-txt-secondary text-xs' : 'text-txt-primary'}`}>
+                  <Abrible onClick={r.ver} value={r.real}>{clp(r.real)}</Abrible>
                 </td>
-                <td className="text-right py-2 px-3 text-txt-secondary text-xs">
-                  {(r.base ?? base) > 0 ? pct((r.strong ? r.real : Math.abs(r.real)) / (r.base ?? base)) : '—'}
+                <td className={`${td} text-txt-secondary text-xs`}>
+                  {rowBase > 0 && r.real != null ? pct((r.strong ? r.real : Math.abs(r.real)) / rowBase) : '—'}
                 </td>
-                {showPpto && (
-                  <td className="text-right py-2 px-3 whitespace-nowrap text-txt-secondary">{r.ppto == null ? '—' : clp(r.ppto)}</td>
+                {showPpto && <td className={`${td} text-txt-secondary`}>{clp(r.ppto)}</td>}
+                {showPpto && <td className={`${td} ${signo(dev)}`}>{clp(dev)}</td>}
+                {prevYear && (
+                  <td className={`${td} text-txt-secondary`}>
+                    <Abrible onClick={r.verPrev} value={r.prev}>{clp(r.prev)}</Abrible>
+                  </td>
                 )}
-                {showPpto && (
-                  <td className={`text-right py-2 pl-3 whitespace-nowrap ${signo(dev)}`}>{clp(dev)}</td>
+                {prevYear && (
+                  <td className={`${td} ${signo(delta)}`}>
+                    {clp(delta)}
+                    {delta != null && r.prev * r.real > 0 && (
+                      <span className="block text-[11px] font-normal">{pct(delta / Math.abs(r.prev))}</span>
+                    )}
+                  </td>
                 )}
               </tr>
             )

@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
-import { usePnl, usePageFilters } from './PnlProvider'
+import { usePnl, usePageFilters, useVerMovimientos, paramsDetalle } from './PnlProvider'
 import { PageFrame } from './layout'
-import { Panel, Kpi, Empty, signo } from './ui'
+import { Panel, Kpi, Empty, Abrible, signo } from './ui'
 import { MensualChart, BarrasH, COLORS } from './charts'
-import { TablaOrdenable } from './tables'
+import { TablaOrdenable, PanelDetalle } from './tables'
 import { clp, pct } from './format'
 
 const SERIES = [
@@ -12,14 +12,20 @@ const SERIES = [
   { name: 'Resultado', color: COLORS.resultado, get: (r) => r.resultado },
 ]
 
-const COLUMNAS = [
-  { key: 'nombre', label: 'Centro de negocio', strong: true, truncate: true },
-  { key: 'area', label: 'Área', nowrap: true },
-  { key: 'ventas', label: 'Ventas', num: true, fmt: clp },
-  { key: 'gasto', label: 'Gastos', num: true, fmt: clp },
-  { key: 'resultado', label: 'Resultado', num: true, fmt: clp, tone: (v) => signo(v) },
-  { key: 'margen', label: 'Margen', num: true, fmt: pct, tone: (v) => signo(v), csv: (f) => pct(f.margen) },
-]
+// onVer(fila, línea, valor) abre los movimientos de esa cifra.
+const columnas = (onVer) => {
+  const cifra = (linea) => (v, f) => (
+    <Abrible value={v} onClick={() => onVer(f, linea, v)}>{clp(v)}</Abrible>
+  )
+  return [
+    { key: 'nombre', label: 'Centro de negocio', strong: true, truncate: true },
+    { key: 'area', label: 'Área', nowrap: true },
+    { key: 'ventas', label: 'Ventas', num: true, fmt: cifra('ventas') },
+    { key: 'gasto', label: 'Gastos', num: true, fmt: cifra('gasto') },
+    { key: 'resultado', label: 'Resultado', num: true, fmt: cifra('resultado'), tone: (v) => signo(v) },
+    { key: 'margen', label: 'Margen', num: true, fmt: pct, tone: (v) => signo(v), csv: (f) => pct(f.margen) },
+  ]
+}
 
 function Ranking({ data, color }) {
   if (!data.length) return <Empty />
@@ -30,6 +36,19 @@ export function Centros() {
   const { engine } = usePnl()
   const { filters } = usePageFilters('resumen')
   const d = useMemo(() => engine.porCentro(filters), [engine, filters])
+  const ver = useVerMovimientos()
+  const onVer = (c, linea, valor) =>
+    ver({
+      titulo: `${{ ventas: 'Ventas', gasto: 'Gastos', resultado: 'Resultado' }[linea]} · ${c.nombre}`,
+      filtros: {
+        years: filters.years,
+        months: filters.months,
+        vista: filters.vista,
+        ...(c.id ? { centros: [c.id] } : { areas: ['-'] }),
+      },
+      linea,
+      valor,
+    })
 
   const corto = (s) => (s.length > 30 ? `${s.slice(0, 29)}…` : s)
   const conCentro = d.centros.filter((c) => c.id).map((c) => ({ ...c, nombre: corto(c.nombre) }))
@@ -63,15 +82,17 @@ export function Centros() {
         </Panel>
       </div>
 
-      <Panel title="Todos los centros" subtitle="Ordena haciendo clic en los encabezados">
+      <Panel title="Todos los centros" subtitle="Haz clic en una cifra para ver sus movimientos; en un encabezado para ordenar">
         <TablaOrdenable
-          columnas={COLUMNAS}
+          columnas={columnas(onVer)}
           filas={d.centros}
           buscarEn={['nombre', 'area']}
           orden={{ key: 'resultado', dir: 'desc' }}
           archivo="centros-de-negocio-neb"
         />
       </Panel>
+
+      <PanelDetalle title="Movimientos de la selección" params={{ ...paramsDetalle(filters), tp: 'all' }} />
     </PageFrame>
   )
 }

@@ -75,7 +75,7 @@ export function ChartTooltip({ active, payload, label, share = false }) {
  * Barras mensuales de tres series + línea del acumulado de la última.
  * rows: [{ year, month, ... }]; series: [{ name, color, get(fila) }]
  */
-export function MensualChart({ rows, series }) {
+export function MensualChart({ rows, series, acumulado = true }) {
   const data = useMemo(() => {
     const label = etiquetaMes(rows)
     let acum = 0
@@ -100,9 +100,9 @@ export function MensualChart({ rows, series }) {
         <Tooltip content={<ChartTooltip />} cursor={cursor} />
         {legend}
         {series.map((s, i) => (
-          <Bar key={s.name} dataKey={`s${i}`} name={s.name} fill={s.color} radius={[3, 3, 0, 0]} barSize={anchoBarra(data.length)} />
+          <Bar isAnimationActive={false} key={s.name} dataKey={`s${i}`} name={s.name} fill={s.color} radius={[3, 3, 0, 0]} barSize={anchoBarra(data.length)} />
         ))}
-        {data.length > 1 && (
+        {acumulado && data.length > 1 && (
           <Line
             type="monotone"
             dataKey="acum"
@@ -154,7 +154,7 @@ export function ComboMensual({ rows, realKey, pptoKey, realLabel, color }) {
         {legend}
         {realYears.map((y) => (
           // Recharts empareja los ítems por key: barras y líneas no pueden compartirla.
-          <Bar key={`bar-${y}`} dataKey={`real${y}`} name={`${realLabel} ${y}`} fill={realYears.length === 1 ? color : colorAnio(y)} radius={[3, 3, 0, 0]} barSize={anchoBarra(n)} />
+          <Bar isAnimationActive={false} key={`bar-${y}`} dataKey={`real${y}`} name={`${realLabel} ${y}`} fill={realYears.length === 1 ? color : colorAnio(y)} radius={[3, 3, 0, 0]} barSize={anchoBarra(n)} />
         ))}
         {pptoYears.map((y) => (
           <Line
@@ -190,7 +190,7 @@ export function BarrasH({ data, category, series, width = 160 }) {
         <Tooltip content={<ChartTooltip />} cursor={cursor} />
         {series.length > 1 && legend}
         {series.map((s) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[0, 3, 3, 0]} barSize={14} />
+          <Bar isAnimationActive={false} key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[0, 3, 3, 0]} barSize={14} />
         ))}
       </BarChart>
     </ResponsiveContainer>
@@ -210,7 +210,7 @@ export function ApiladoMensual({ data, series }) {
         <Tooltip content={<ChartTooltip share />} cursor={cursor} />
         {legend}
         {series.map((s) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} stackId="g" fill={s.color} stroke="rgb(var(--c-surface))" strokeWidth={1} maxBarSize={44} />
+          <Bar isAnimationActive={false} key={s.key} dataKey={s.key} name={s.name} stackId="g" fill={s.color} stroke="rgb(var(--c-surface))" strokeWidth={1} maxBarSize={44} />
         ))}
       </BarChart>
     </ResponsiveContainer>

@@ -117,9 +117,57 @@
   }
 }
 
+/* Impresión / PDF: siempre en claro, horizontal y sin controles. */
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+  :root,
+  .dark {
+    color-scheme: light;
+    --c-base: 255 255 255;
+    --c-surface: 255 255 255;
+    --c-elevated: 238 242 248;
+    --c-border: 205 213 226;
+    --c-blue: 31 102 193;
+    --c-green: 6 118 56;
+    --c-red: 190 42 42;
+    --c-amber: 146 92 0;
+    --c-txt: 15 27 49;
+    --c-txt2: 82 95 120;
+    --viz-ventas: #2a78d6;
+    --viz-gasto: #eb6834;
+    --viz-resultado: #1baf7a;
+    --viz-grid: #e1e7f0;
+    --viz-eje: #6b778f;
+  }
+  html {
+    zoom: 0.68;
+  }
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   header nav,
-  .btn {
+  .btn,
+  .no-print {
     display: none !important;
+  }
+  .card {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+  .kpis {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+  /* Los gráficos se escalan al ancho de la hoja (el SVG trae viewBox). */
+  .recharts-responsive-container,
+  .recharts-wrapper,
+  .recharts-wrapper > svg {
+    width: 100% !important;
+  }
+  .recharts-wrapper > svg {
+    height: auto !important;
   }
 }

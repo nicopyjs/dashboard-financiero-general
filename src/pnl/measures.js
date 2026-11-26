@@ -2,8 +2,7 @@
 // Resultado" sobre el cubo que entrega /api/pnl y arma el estado de resultado
 // por área de negocio.
 //
-// Filas del cubo:      [año, mes, área, tipoPlan(0 ganancia / 1 gasto), tipoGasto, clasif, alias, flags, monto]
-// Cubo por centro:     [año, mes, centro, tipoPlan, flags, monto]
+// Filas del cubo:      [año, mes, área, tipoPlan(0 ganancia / 1 gasto), tipoGasto, clasif, alias, flags, monto, centro]
 // PPTO ganancias:      [año, mes, área, monto]
 // PPTO gastos:         [año, mes, área, tipoGasto, clasif, monto]
 // flags: 1 = cuenta excluida en la vista "Económico", 2 = cuenta de MO directa.
@@ -117,6 +116,18 @@ export function lineaArea(p) {
   return l
 }
 
+/** Suma líneas de área (todas si no hay selección por nombre). */
+export function sumarAreas(areas, seleccion = []) {
+  const total = lineaArea(emptyParts())
+  for (const a of areas) {
+    if (seleccion.length && !seleccion.includes(a.nombre)) continue
+    for (const k of Object.keys(total)) if (typeof total[k] === 'number') total[k] += a[k] ?? 0
+  }
+  total.margenBruto = ratio(total.bruta, total.ventas)
+  total.margen = ratio(total.utilidad, total.ventas)
+  return total
+}
+
 /** Línea de un centro general (gerencias y centros generales de la empresa). */
 function lineaGeneral(p) {
   return {
@@ -182,11 +193,11 @@ function armarEstado(filas) {
  *
  * filters = { years: number[], months: number[], areas: string[],
  *             vista: '' | 'Económico'   ('' = con provisiones)
- *             tipos: string[], clasifs: string[], aliases: string[], centros: string[] }
+ *             tipos: string[], clasifs: string[], aliases: string[], centros: string[] (códigos) }
  * Una lista vacía significa "sin filtrar".
  */
 export function createEngine(data) {
-  const { dict, cube, ppto, centroCube = [] } = data
+  const { dict, cube, ppto } = data
   const centrosDict = dict.centros ?? []
   const nameOf = (arr, i) => (i >= 0 ? arr[i] : '')
 
@@ -200,6 +211,8 @@ export function createEngine(data) {
   })
 
   const realYears = new Set(cube.map((r) => r[0]))
+  const ultimoMes = {}
+  for (const [y, m] of cube) if (!(ultimoMes[y] >= m)) ultimoMes[y] = m
 
   // Los años posteriores al último presupuesto se comparan contra ese mismo
   // presupuesto, mes a mes y solo hasta el último mes con movimientos.
@@ -210,8 +223,7 @@ export function createEngine(data) {
   const pptoGastos = [...ppto.gastos]
   for (const y of realYears) {
     if (base == null || y <= base) continue
-    let hasta = 0
-    for (const r of cube) if (r[0] === y && r[1] > hasta) hasta = r[1]
+    const hasta = ultimoMes[y]
     pptoPrestado[y] = { base, hasta }
     const copiar = (origen, destino) => {
       for (const r of origen) if (r[0] === base && r[1] <= hasta) destino.push([y, ...r.slice(1)])
@@ -237,6 +249,9 @@ export function createEngine(data) {
       tipos: idsFor(filters.tipos, dict.tiposGasto),
       clasifs: idsFor(filters.clasifs, dict.clasifs),
       aliases: idsFor(filters.aliases, dict.aliases),
+      centros: filters.centros?.length
+        ? new Set(centrosDict.flatMap((c, i) => (filters.centros.includes(c.id) ? [i] : [])))
+        : null,
       economico: fold(filters.vista) === 'economico',
       // Tipo, clasificación y alias filtran solo los gastos; las ventas se mantienen.
       soloGasto: !!filters.soloGasto,
@@ -274,9 +289,10 @@ export function createEngine(data) {
 
     const passTime = (y, m) => (!f.years || f.years.has(y)) && (!f.months || f.months.has(m))
 
-    for (const [y, m, area, tp, tg, cls, alias, flags, monto] of cube) {
+    for (const [y, m, area, tp, tg, cls, alias, flags, monto, centro] of cube) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
+      if (f.centros && !f.centros.has(centro)) continue
       if (tp === 1 || !f.soloGasto) {
         if (f.tipos && !f.tipos.has(tg)) continue
         if (f.clasifs && !f.clasifs.has(cls)) continue
@@ -300,14 +316,17 @@ export function createEngine(data) {
       if (kind === 'dir' && flags & 2) p.moDir += monto
     }
 
+    // El presupuesto no está desagregado por centro ni por alias: con esos
+    // filtros no se compara.
+    const sinPpto = f.centros || f.aliases
     // Presupuesto de ganancias: sin relación con tipo de gasto, clasificación ni vista.
-    for (const [y, m, area, monto] of pptoGanancias) {
+    for (const [y, m, area, monto] of sinPpto ? [] : pptoGanancias) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
       bucket(y, m, area, -1, -1).pG += monto
     }
-    // Presupuesto de gastos: no tiene alias (el filtro de alias no lo afecta).
-    for (const [y, m, area, tg, cls, monto] of pptoGastos) {
+    // Presupuesto de gastos.
+    for (const [y, m, area, tg, cls, monto] of sinPpto ? [] : pptoGastos) {
       if (!passTime(y, m)) continue
       if (f.areas && !f.areas.has(area)) continue
       if (f.tipos && !f.tipos.has(tg)) continue
@@ -329,8 +348,8 @@ export function createEngine(data) {
 
   // En el estado de resultado, tipo, clasificación y alias solo filtran gastos:
   // filtrar las ventas falsearía la utilidad.
-  const baseEstado = ({ years, months, vista, tipos, clasifs, aliases } = {}) => ({
-    years, months, vista, tipos, clasifs, aliases, soloGasto: true,
+  const baseEstado = ({ years, months, vista, tipos, clasifs, aliases, centros } = {}) => ({
+    years, months, vista, tipos, clasifs, aliases, centros, soloGasto: true,
   })
 
   /** Estado de resultado del período. */
@@ -355,6 +374,21 @@ export function createEngine(data) {
     return [...pptoYears].filter((y) => !years?.length || years.includes(y)).sort()
   }
 
+  /**
+   * Mismo período del año anterior. Solo con un año seleccionado. Sin meses
+   * elegidos, el año en curso se compara hasta su último mes con movimientos.
+   * Devuelve { year, filters } o null.
+   */
+  function anterior(filters) {
+    if (filters.years?.length !== 1) return null
+    const y = filters.years[0]
+    if (!realYears.has(y) || !realYears.has(y - 1)) return null
+    const months = filters.months?.length
+      ? filters.months
+      : Array.from({ length: ultimoMes[y] }, (_, i) => i + 1)
+    return { year: y - 1, filters: { ...filters, years: [y - 1], months } }
+  }
+
   /** Ventas y gasto por centro de negocio, y su serie mensual. */
   function porCentro(filters = {}) {
     const f = prepare(filters)
@@ -364,7 +398,7 @@ export function createEngine(data) {
     const meses = new Map()
     const total = { ventas: 0, gasto: 0 }
 
-    for (const [y, m, i, tp, flags, monto] of centroCube) {
+    for (const [y, m, , tp, , , , flags, monto, i = -1] of cube) {
       if (f.years && !f.years.has(y)) continue
       if (f.months && !f.months.has(m)) continue
       if (f.economico && flags & 1) continue
@@ -401,6 +435,8 @@ export function createEngine(data) {
     estadoMensual,
     porCentro,
     comparableYears,
+    anterior,
+    ultimoMes,
     dict,
     centros: centrosDict,
     years,

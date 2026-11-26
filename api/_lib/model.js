@@ -137,7 +137,7 @@ async function loadAllDetails() {
 /**
  * Lee todo y construye:
  *  - cube: montos agregados por (año, mes, área, tipo plan, tipo gasto,
- *    clasificación, alias, flags) -> lo que consume el front para las medidas.
+ *    clasificación, alias, flags, centro) -> lo que consume el front.
  *  - lines: líneas de gasto/ganancia para el drill-down por comprobante.
  */
 export function loadModel() {
@@ -213,8 +213,6 @@ export function loadModel() {
 
     const cube = new Map()
     const lines = []
-    // Cubo por centro de negocio: [año, mes, centro, tipoPlan, flags, monto]
-    const centroCube = new Map()
     const centroList = []
     const centroIdx = new Map()
     const internCentro = (id, centro) => {
@@ -255,22 +253,14 @@ export function loadModel() {
         (r.accountCode === CUENTA_EXCLUIDA_ECONOMICO ? 1 : 0) |
         (r.accountCode === CUENTA_MO_DIRECTA ? 2 : 0)
 
-      const ck = `${r.date.y}|${r.date.m}|${areaI}|${tp}|${tgI}|${clsI}|${aliasI}|${flags}`
+      const cenI = internCentro(r.centroId, centro)
+      const ck = `${r.date.y}|${r.date.m}|${areaI}|${tp}|${tgI}|${clsI}|${aliasI}|${flags}|${cenI}`
       let row = cube.get(ck)
       if (!row) {
-        row = [r.date.y, r.date.m, areaI, tp, tgI, clsI, aliasI, flags, 0]
+        row = [r.date.y, r.date.m, areaI, tp, tgI, clsI, aliasI, flags, 0, cenI]
         cube.set(ck, row)
       }
       row[8] += monto
-
-      const cenI = internCentro(r.centroId, centro)
-      const cck = `${r.date.y}|${r.date.m}|${cenI}|${tp}|${flags}`
-      let crow = centroCube.get(cck)
-      if (!crow) {
-        crow = [r.date.y, r.date.m, cenI, tp, flags, 0]
-        centroCube.set(cck, crow)
-      }
-      crow[5] += monto
       if (r.date.iso > lastDate) lastDate = r.date.iso
 
       lines.push({
@@ -286,6 +276,7 @@ export function loadModel() {
         monto,
         cuenta: cuenta?.descripcion ?? '',
         centro: centro?.description ?? '',
+        centroId: centro ? r.centroId : '',
         tipoDoc: r.voucherType,
         numero: r.voucherNumber,
         glosa: r.comment,
@@ -321,7 +312,6 @@ export function loadModel() {
     return {
       dict,
       cube: [...cube.values()],
-      centroCube: [...centroCube.values()],
       ppto: { ganancias: [...pGan.values()], gastos: [...pGas.values()] },
       lines,
       stats,

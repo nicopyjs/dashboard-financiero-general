@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useDetalle, fetchJson } from './PnlProvider'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { usePnl, useDetalle, fetchJson } from './PnlProvider'
 import { Empty, Panel, signo } from './ui'
-import { clp, fecha } from './format'
+import { clp, fecha, periodo } from './format'
 
 const PAGE_SIZE = 50
 const EXPORT_MAX = 10000
@@ -67,7 +67,7 @@ function Celdas({ columnas, fila }) {
       <td
         key={c.key}
         title={c.truncate ? String(v ?? '') : undefined}
-        className={`${c.num ? 'text-right whitespace-nowrap' : ''} ${c.truncate ? 'truncate max-w-[260px]' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''} ${c.tone ? c.tone(v, fila) : c.strong ? 'text-txt-primary' : 'text-txt-secondary'}`}
+        className={`${c.num ? 'text-right whitespace-nowrap' : ''} ${c.truncate ? 'truncate max-w-[220px]' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''} ${c.tone ? c.tone(v, fila) : c.strong ? 'text-txt-primary' : 'text-txt-secondary'}`}
       >
         {texto}
       </td>
@@ -160,28 +160,65 @@ export function TablaOrdenable({ columnas, filas, buscarEn, orden, archivo }) {
 
 const monto = { key: 'monto', label: 'Monto', num: true, fmt: clp, tone: (v) => signo(v) }
 
+// El monto va junto a la fecha para que se vea sin desplazar la tabla.
 const COL_MOVIMIENTOS = [
   { key: 'fecha', label: 'Fecha', nowrap: true, strong: true, fmt: fecha, csv: (f) => fecha(f.fecha) },
-  { key: 'comprobante', label: 'Comprobante', nowrap: true },
-  { key: 'centro', label: 'Centro de negocio', truncate: true },
+  monto,
+  { key: 'glosa', label: 'Glosa', truncate: true, sortable: false, strong: true },
   { key: 'cuenta', label: 'Cuenta', truncate: true },
-  { key: 'glosa', label: 'Glosa', truncate: true, sortable: false },
+  { key: 'centro', label: 'Centro de negocio', truncate: true },
+  { key: 'comprobante', label: 'Comprobante', nowrap: true },
   { key: 'tipoGasto', label: 'Tipo de gasto', nowrap: true, sortable: false },
+]
+
+const columna = (key) => COL_MOVIMIENTOS.find((c) => c.key === key)
+
+const CSV_MOVIMIENTOS = [
+  columna('fecha'),
+  columna('comprobante'),
+  { key: 'area', label: 'Área' },
+  columna('centro'),
+  { key: 'codigoCuenta', label: 'Código cuenta' },
+  columna('cuenta'),
+  { key: 'alias', label: 'Alias' },
+  columna('glosa'),
+  columna('tipoGasto'),
   monto,
 ]
 
-const CSV_MOVIMIENTOS = [
-  ...COL_MOVIMIENTOS.slice(0, 2),
-  { key: 'area', label: 'Área' },
-  COL_MOVIMIENTOS[2],
-  { key: 'codigoCuenta', label: 'Código cuenta' },
-  COL_MOVIMIENTOS[3],
-  { key: 'alias', label: 'Alias' },
-  ...COL_MOVIMIENTOS.slice(4),
-]
+/** Todos los datos de un movimiento. */
+function Ficha({ m }) {
+  const datos = [
+    ['Fecha', fecha(m.fecha)],
+    ['Comprobante', m.comprobante],
+    ['Área', m.area || 'Sin centro de negocio'],
+    ['Centro de negocio', m.centro || '—'],
+    ['Cuenta contable', `${m.codigoCuenta} · ${m.cuenta}`],
+    ['Alias', m.alias || '—'],
+    ['Tipo de gasto', m.tipoGasto || 'No aplica (ingreso)'],
+    ['Monto', clp(m.monto)],
+  ]
+  return (
+    <div className="py-2 space-y-3">
+      <div>
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-txt-secondary">Glosa</p>
+        <p className="text-sm text-txt-primary break-words whitespace-pre-wrap">{m.glosa || 'Sin glosa'}</p>
+      </div>
+      <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {datos.map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-txt-secondary">{k}</dt>
+            <dd className="text-xs text-txt-primary break-words">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
 
 /** Movimientos uno a uno (paginados en el servidor). */
-function Movimientos({ params }) {
+function Movimientos({ params, esperado }) {
+  const [abierta, setAbierta] = useState(null)
   const [q, setQ] = useState('')
   const [busqueda, setBusqueda] = useState('')
   const [sort, setSort] = useState({ key: 'fecha', dir: 'desc' })
@@ -195,6 +232,7 @@ function Movimientos({ params }) {
     return () => clearTimeout(id)
   }, [q])
   useEffect(() => setPage(0), [clave, busqueda])
+  useEffect(() => setAbierta(null), [clave, busqueda, page, sort])
 
   const consulta = { ...params, mode: 'lineas', q: busqueda, sort: sort.key, dir: sort.dir }
   const d = useDetalle({ ...consulta, page, size: PAGE_SIZE })
@@ -240,6 +278,14 @@ function Movimientos({ params }) {
           </button>
         </div>
       </div>
+      {esperado != null && !busqueda && !d.loading && !d.error && (
+        <p className={`text-xs mb-2 ${Math.abs(d.suma - esperado) < 1 ? 'text-accent-green' : 'text-accent-amber'}`}>
+          {Math.abs(d.suma - esperado) < 1
+            ? `✓ La suma de estos movimientos cuadra con la cifra: ${clp(esperado)}`
+            : `! La suma (${clp(d.suma)}) no coincide con la cifra (${clp(esperado)}). Recarga la página.`}
+        </p>
+      )}
+      <p className="text-txt-secondary text-xs mb-2">Haz clic en un movimiento para ver la glosa completa y todos sus datos.</p>
       {exportError && <p className="text-accent-amber text-xs mb-2">{exportError}</p>}
       {d.error ? (
         <p className="text-accent-red text-xs">{d.error}</p>
@@ -251,9 +297,28 @@ function Movimientos({ params }) {
             <Encabezado columnas={COL_MOVIMIENTOS} sort={sort} onSort={(k) => { setSort((s) => toggleSort(s, k)); setPage(0) }} />
             <tbody>
               {rows.map((f, i) => (
-                <tr key={i}>
-                  <Celdas columnas={COL_MOVIMIENTOS} fila={f} />
-                </tr>
+                <Fragment key={i}>
+                  <tr
+                    className={`cursor-pointer ${abierta === i ? 'bg-elevated' : ''}`}
+                    tabIndex={0}
+                    aria-expanded={abierta === i}
+                    onClick={() => setAbierta(abierta === i ? null : i)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      setAbierta(abierta === i ? null : i)
+                    }}
+                  >
+                    <Celdas columnas={COL_MOVIMIENTOS} fila={f} />
+                  </tr>
+                  {abierta === i && (
+                    <tr>
+                      <td colSpan={COL_MOVIMIENTOS.length} className="bg-elevated/50">
+                        <Ficha m={f} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -298,7 +363,7 @@ function PorCuenta({ params }) {
 }
 
 /** Panel de detalle: por cuenta o movimiento a movimiento. */
-export function PanelDetalle({ params, title = 'Detalle contable', modes = ['lineas', 'cuenta'], children }) {
+export function PanelDetalle({ params, title = 'Detalle contable', modes = ['lineas', 'cuenta'], esperado }) {
   const [mode, setMode] = useState(modes[0])
   const nombres = { lineas: 'Movimientos con fecha', cuenta: 'Agrupado por cuenta' }
   return (
@@ -323,8 +388,58 @@ export function PanelDetalle({ params, title = 'Detalle contable', modes = ['lin
         )
       }
     >
-      {children}
-      {mode === 'cuenta' ? <PorCuenta params={params} /> : <Movimientos params={params} />}
+      {mode === 'cuenta' ? <PorCuenta params={params} /> : <Movimientos params={params} esperado={esperado} />}
     </Panel>
+  )
+}
+
+/** Ventana con los movimientos de la cifra seleccionada. */
+export function VentanaMovimientos() {
+  const { movimientos, setMovimientos, engine } = usePnl()
+  const cerrar = useRef(null)
+
+  useEffect(() => {
+    if (!movimientos) return
+    const previo = document.activeElement
+    const esc = (e) => e.key === 'Escape' && setMovimientos(null)
+    document.addEventListener('keydown', esc)
+    document.body.style.overflow = 'hidden'
+    cerrar.current?.focus()
+    return () => {
+      document.removeEventListener('keydown', esc)
+      document.body.style.overflow = ''
+      previo?.focus?.()
+    }
+  }, [movimientos, setMovimientos])
+
+  if (!movimientos) return null
+  const { titulo, filtros, params, valor } = movimientos
+  const obras = engine.centros.filter((c) => filtros.centros.includes(c.id)).map((c) => c.nombre)
+  const aplicados = [
+    periodo(filtros),
+    filtros.vista ? 'sin provisiones' : 'con provisiones',
+    obras.length > 3 ? `${obras.length} centros` : obras.join(', '),
+    filtros.tipos.join(', '),
+    filtros.aliases.join(', '),
+  ].filter(Boolean)
+
+  return (
+    <div
+      className="no-print fixed inset-0 z-50 bg-black/60 flex items-start justify-center p-2 sm:p-6 overflow-y-auto"
+      onMouseDown={(e) => e.target === e.currentTarget && setMovimientos(null)}
+    >
+      <div role="dialog" aria-modal="true" aria-label={titulo} className="w-full max-w-screen-xl bg-base border border-border rounded-2xl shadow-2xl p-3 sm:p-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-txt-primary text-lg font-bold">{titulo}</h2>
+            <p className="text-txt-secondary text-xs mt-0.5">{aplicados.join(' · ')}</p>
+          </div>
+          <button ref={cerrar} type="button" className="btn shrink-0" onClick={() => setMovimientos(null)}>
+            Cerrar ✕
+          </button>
+        </div>
+        <PanelDetalle title="Movimientos" params={params} esperado={valor} />
+      </div>
+    </div>
   )
 }

@@ -19,12 +19,31 @@ const SORTS = {
 }
 
 /**
+ * Líneas del estado de resultado. Cada una define qué movimientos la componen,
+ * igual que src/pnl/measures.js. (t = tipo de gasto normalizado, a = alias)
+ */
+const directo = (l, t) => l.tp === 1 && t === 'gasto directo'
+const LINEAS = {
+  ventas: (l) => l.tp === 0,
+  gasto: (l) => l.tp === 1,
+  directo,
+  indirecto: (l, t) => l.tp === 1 && t !== 'gasto directo',
+  bruta: (l, t) => l.tp === 0 || directo(l, t),
+  resultado: () => true,
+  moDirecta: (l, t) => directo(l, t) && !!(l.flags & 2),
+  materiales: (l, t, a) => directo(l, t) && a === 'materiales',
+  moIndirecta: (l, t, a) => l.tp === 1 && t === 'gasto indirecto' && a === 'mano de obra indirecta',
+}
+
+/**
  * Drill-down sobre las líneas contables.
  * Query:
  *   mode   = comprobante (árbol de Detalle egresos)
  *          | cuenta (agrupado por centro y cuenta)
  *          | lineas (movimientos uno a uno, paginados)
  *   year, month, area, tg, cls, alias = listas separadas por "|"
+ *   centro = códigos de centro de negocio separados por "|"
+ *   linea  = una de LINEAS; en "area", "-" significa sin centro de negocio
  *   vista  = Financiero | Económico
  *   tp     = gasto | ganancia | all   (default: gasto en comprobante, all en el resto)
  *   soloGasto = 1: tg, cls y alias filtran solo gastos (los ingresos se mantienen)
@@ -43,9 +62,11 @@ export default async function handler(req, res) {
     const wantTg = new Set(list(q.tg).map(fold))
     const wantCls = new Set(list(q.cls).map(fold))
     const wantAlias = new Set(list(q.alias).map(fold))
+    const wantCentro = new Set(list(q.centro))
     const economico = fold(q.vista) === 'economico'
     const tp = q.tp ?? (mode === 'comprobante' ? 'gasto' : 'all')
     const soloGasto = q.soloGasto === '1'
+    const linea = Object.hasOwn(LINEAS, q.linea) ? LINEAS[q.linea] : null
     const search = mode === 'lineas' ? fold(q.q) : ''
 
     const name = (arr, i) => (i >= 0 ? arr[i] : '')
@@ -59,7 +80,9 @@ export default async function handler(req, res) {
       if (tp === 'gasto' && l.tp !== 1) continue
       if (tp === 'ganancia' && l.tp !== 0) continue
       if (economico && l.flags & 1) continue
-      if (wantArea.size && !wantArea.has(fold(name(areas, l.area)))) continue
+      if (wantArea.size && !wantArea.has(fold(name(areas, l.area)) || '-')) continue
+      if (linea && !linea(l, fold(name(tiposGasto, l.tg)), fold(name(aliases, l.alias)))) continue
+      if (wantCentro.size && !wantCentro.has(l.centroId)) continue
       if (l.tp === 1 || !soloGasto) {
         if (wantTg.size && !wantTg.has(fold(name(tiposGasto, l.tg)))) continue
         if (wantCls.size && !wantCls.has(fold(name(clasifs, l.cls)))) continue

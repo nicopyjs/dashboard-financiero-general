@@ -102,18 +102,23 @@ export function NavBar({ route }) {
 }
 
 /** Encabezado de página + barra con los filtros propios de la pestaña. */
-export function PageFrame({ page, title, description, fields, soloAreasNegocio, children }) {
+export function PageFrame({ page, title, description, fields, soloAreasNegocio, actions, children }) {
   const { filters } = usePageFilters(page)
   return (
     <div className="px-4 sm:px-6 py-5 max-w-screen-2xl mx-auto w-full space-y-4">
-      <div>
-        <h1 className="text-txt-primary text-xl font-bold tracking-tight">{title}</h1>
-        <p className="text-txt-secondary text-sm mt-0.5">
-          {description} — <span className="text-txt-primary font-medium">{periodo(filters)}</span>
-          {filters.vista ? ' · sin provisiones' : ''}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-txt-primary text-xl font-bold tracking-tight">{title}</h1>
+          <p className="text-txt-secondary text-sm mt-0.5">
+            {description} — <span className="text-txt-primary font-medium">{periodo(filters)}</span>
+            {filters.vista ? ' · sin provisiones' : ''}
+          </p>
+        </div>
+        {actions}
       </div>
-      <FilterBar page={page} fields={fields} soloAreasNegocio={soloAreasNegocio} />
+      <div className="no-print relative z-30">
+        <FilterBar page={page} fields={fields} soloAreasNegocio={soloAreasNegocio} />
+      </div>
       {children}
     </div>
   )

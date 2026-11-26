@@ -6,15 +6,19 @@ import { ComboMensual, BarrasH, COLORS } from './charts'
 import { PanelDetalle } from './tables'
 import { clp, pct, notaPrestado } from './format'
 
-const FIELDS = ['year', 'month', 'area', 'vista']
+const FIELDS = ['year', 'month', 'area', 'centro', 'vista']
 
 /** Texto bajo las tarjetas de desviación. */
-export function usePeriodoComparable(years) {
+export function usePeriodoComparable({ years, months, centros, aliases }) {
   const { engine } = usePnl()
+  if (centros.length || aliases.length) {
+    const motivo = 'El presupuesto no está separado por obra ni por alias: con esos filtros no se compara.'
+    return { detalle: 'Sin presupuesto con este filtro', prestado: motivo, nota: motivo, cmp: [] }
+  }
   const cmp = engine.comparableYears(years)
   if (!cmp.length) return { detalle: 'Sin presupuesto para este período', cmp }
   const usados = [...new Set(cmp.map((y) => engine.pptoPrestado[y]?.base ?? y))].join(', ')
-  const prestado = notaPrestado(engine.pptoPrestado, cmp)
+  const prestado = notaPrestado(engine.pptoPrestado, cmp, months)
   return {
     detalle: `Compara ${cmp.join(', ')} con el presupuesto ${usados}`,
     etiqueta: `Presupuesto ${usados}`,
@@ -38,7 +42,7 @@ export function Ingresos() {
         .sort((a, b) => b.ventasNeto - a.ventasNeto),
     [engine, filters]
   )
-  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters.years)
+  const { detalle, etiqueta, prestado } = usePeriodoComparable(filters)
 
   return (
     <PageFrame page="ingresos" title="Ingresos" description="Ventas netas contra presupuesto" fields={FIELDS}>
@@ -58,6 +62,8 @@ export function Ingresos() {
       <Panel title="Ventas netas por área">
         <BarrasH data={byArea} category="area" series={[{ key: 'ventasNeto', name: 'Ventas netas', color: COLORS.ventas }]} />
       </Panel>
+
+      <PanelDetalle title="Movimientos de ingreso" params={{ ...paramsDetalle(filters), tp: 'ganancia' }} />
     </PageFrame>
   )
 }
@@ -87,7 +93,7 @@ export function IngresosDetalle() {
     ],
     []
   )
-  const { nota } = usePeriodoComparable(filters.years)
+  const { nota } = usePeriodoComparable(filters)
 
   return (
     <PageFrame page="ingresos-detalle" title="Detalle de ingresos" description="Por área, por mes y movimiento a movimiento" fields={FIELDS}>

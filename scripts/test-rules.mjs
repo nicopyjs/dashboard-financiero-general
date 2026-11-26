@@ -131,4 +131,27 @@ const soloDir = e2.estado({ tipos: ['Gasto Directo'] })
 assert.equal(soloDir.total.ventas, 1280)
 assert.equal(soloDir.total.directo, -400)
 assert.equal(soloDir.total.indirecto, 0)
+// filtro por centro de negocio: filtra ventas y gastos, y deja sin presupuesto
+const porObra = createEngine({
+  ...data,
+  dict: { ...data.dict, centros: [{ id: 'A', nombre: 'Obra A', area: 'Instalaciones' }, { id: 'B', nombre: 'Obra B', area: 'Instalaciones' }] },
+  cube: [
+    [2024, 1, 0, 0, -1, -1, 2, 0, 50, 0],
+    [2025, 1, 0, 0, -1, -1, 2, 0, 1000, 0],
+    [2025, 1, 0, 1, 0, -1, 2, 0, -300, 0],
+    [2025, 2, 0, 0, -1, -1, 2, 0, 70, 1],
+  ],
+})
+const obraA = porObra.totals({ centros: ['A'], years: [2025] })
+assert.equal(obraA.ventasNeto, 1000)
+assert.equal(obraA.gastoReal, 300)
+assert.equal(obraA.pptoIngresos, 0)
+assert.equal(obraA.desviacionVenta, null)
+assert.equal(porObra.estado({ centros: ['B'] }).total.ventas, 70)
+assert.equal(porObra.porCentro({ years: [2025] }).centros.length, 2)
+// año anterior: mismo período, hasta el último mes con movimientos
+assert.deepEqual(porObra.anterior({ years: [2025], months: [] }).filters.months, [1, 2])
+assert.equal(porObra.anterior({ years: [2025], months: [1] }).year, 2024)
+assert.equal(porObra.anterior({ years: [2024], months: [] }), null)
+assert.equal(porObra.anterior({ years: [2024, 2025], months: [] }), null)
 console.log('OK: reglas y medidas')

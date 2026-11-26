@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePnl, usePageFilters } from './PnlProvider'
 import { MESES, esAreaNegocio } from './measures'
+import { nombreMeses } from './format'
 
 /** Desplegable de selección múltiple. Sin selección = todos. */
 export function MultiSelect({ label, allLabel, options, value, onChange, searchable = false }) {
@@ -132,6 +133,53 @@ function Provisiones({ value, onChange }) {
 
 const lista = (arr) => arr.map((a) => ({ value: a, label: a }))
 
+/**
+ * Períodos frecuentes. "Cerrado" = meses anteriores al del último movimiento,
+ * porque ese mes suele estar incompleto.
+ */
+function periodosRapidos(lastDate) {
+  if (!lastDate) return []
+  const [y, m] = lastDate.split('-').map(Number)
+  const [cy, cm] = m === 1 ? [y - 1, 12] : [y, m - 1]
+  const rango = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+  const q = Math.floor(cm / 3)
+  const [qy, qn] = q === 0 ? [cy - 1, 4] : [cy, q]
+  return [
+    { label: 'Último mes cerrado', years: [cy], months: [cm] },
+    { label: 'Acumulado cerrado', years: [cy], months: rango(1, cm) },
+    { label: 'Último trimestre cerrado', years: [qy], months: rango(qn * 3 - 2, qn * 3) },
+    { label: 'Año completo', years: [y], months: [] },
+  ]
+}
+
+function PeriodosRapidos({ filters, patch }) {
+  const { meta } = usePnl()
+  const igual = (a, b) => a.length === b.length && a.every((v) => b.includes(v))
+  return (
+    <div className="w-full flex flex-wrap items-center gap-2 border-t border-border pt-3" role="group" aria-label="Períodos rápidos">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-txt-secondary">Período rápido</span>
+      {periodosRapidos(meta?.stats?.lastDate).map((p) => {
+        const activo = igual(p.years, filters.years) && igual(p.months, filters.months)
+        const detalle = `${p.months.length ? `${nombreMeses(p.months)} ` : ''}${p.years[0]}`
+        return (
+          <button
+            key={p.label}
+            type="button"
+            title={detalle}
+            aria-pressed={activo}
+            onClick={() => patch({ years: p.years, months: p.months })}
+            className={`px-2.5 py-1 rounded-full border text-xs transition-colors ${
+              activo ? 'bg-accent-blue border-accent-blue text-white' : 'border-border text-txt-secondary hover:bg-elevated'
+            }`}
+          >
+            {p.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Barra de filtros de una pestaña. `fields` elige cuáles se muestran. */
 export function FilterBar({ page, fields, soloAreasNegocio = false }) {
   const { engine } = usePnl()
@@ -148,6 +196,7 @@ export function FilterBar({ page, fields, soloAreasNegocio = false }) {
 
   const centroOptions = has('centro')
     ? engine.centros
+        .filter((c) => !soloAreasNegocio || esAreaNegocio(c.area))
         .filter((c) => !filters.areas.length || filters.areas.includes(c.area))
         .map((c) => ({ value: c.id, label: c.nombre }))
         .sort((a, b) => a.label.localeCompare(b.label, 'es'))
@@ -227,6 +276,7 @@ export function FilterBar({ page, fields, soloAreasNegocio = false }) {
           Restablecer filtros
         </button>
       )}
+      {has('month') && <PeriodosRapidos filters={filters} patch={patch} />}
     </div>
   )
 }

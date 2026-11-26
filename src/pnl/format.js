@@ -38,14 +38,26 @@ export function etiquetaMes(rows) {
   return (r) => (multi ? `${MES_CORTO[r.month - 1]} ${String(r.year).slice(2)}` : MES_CORTO[r.month - 1])
 }
 
+/** "octubre", "enero a octubre" o "marzo, mayo". */
+export function nombreMeses(months) {
+  const ms = [...months].sort((x, y) => x - y)
+  const n = (m) => MESES[m - 1].toLowerCase()
+  if (ms.length > 2 && ms.every((m, i) => i === 0 || m === ms[i - 1] + 1)) return `${n(ms[0])} a ${n(ms.at(-1))}`
+  return ms.map(n).join(', ')
+}
+
 /** Explica qué presupuesto usan los años que no tienen uno propio. */
-export function notaPrestado(prestado, cmpYears) {
+export function notaPrestado(prestado, cmpYears, months = []) {
   return cmpYears
     .filter((y) => prestado[y])
     .map((y) => {
       const { base, hasta } = prestado[y]
-      const rango = hasta === 1 ? 'enero' : `enero a ${MESES[hasta - 1].toLowerCase()}`
-      return `${y} se compara con el presupuesto ${base} (${rango}; el último mes puede estar incompleto).`
+      const usados = months.length
+        ? months.filter((m) => m <= hasta)
+        : Array.from({ length: hasta }, (_, i) => i + 1)
+      if (!usados.length) return `${y} aún no tiene movimientos en los meses elegidos.`
+      const parcial = usados.includes(hasta) ? '; el último mes puede estar incompleto' : ''
+      return `${y} se compara con el presupuesto ${base} (${nombreMeses(usados)}${parcial}).`
     })
     .join(' ')
 }

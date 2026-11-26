@@ -56,9 +56,12 @@ export function PnlProvider({ children }) {
     return () => clearInterval(id)
   }, [load])
 
+  // Ventana con los movimientos de la cifra en la que se hizo clic.
+  const [movimientos, setMovimientos] = useState(null)
+
   const value = useMemo(
-    () => ({ ...state, porPagina, setPorPagina, reload: load }),
-    [state, porPagina, load]
+    () => ({ ...state, porPagina, setPorPagina, movimientos, setMovimientos, reload: load }),
+    [state, porPagina, movimientos, load]
   )
   return <PnlContext.Provider value={value}>{children}</PnlContext.Provider>
 }
@@ -87,6 +90,40 @@ export function usePageFilters(page) {
     [page, setPorPagina]
   )
   return { filters, patch, reset, modified: page in porPagina }
+}
+
+/** Abre otra pestaña dejándole los filtros indicados. */
+export function useAbrir() {
+  const { setPorPagina } = usePnl()
+  return useCallback(
+    (page, filtros) => {
+      setPorPagina((s) => ({ ...s, [page]: { ...EMPTY_FILTERS, ...filtros } }))
+      window.location.hash = `#/${page}`
+    },
+    [setPorPagina]
+  )
+}
+
+/**
+ * Abre los movimientos que componen una cifra.
+ *   filtros: { years, months, vista, areas, centros, tipos, aliases }
+ *   linea:   qué línea del estado de resultado (ver api/detalle.js)
+ *   valor:   la cifra mostrada, para comprobar que la suma cuadra
+ */
+export function useVerMovimientos() {
+  const { setMovimientos } = usePnl()
+  return useCallback(
+    ({ titulo, filtros, linea, valor }) => {
+      const f = { ...EMPTY_FILTERS, ...filtros }
+      setMovimientos({
+        titulo,
+        filtros: f,
+        valor,
+        params: { ...paramsDetalle(f), linea, tp: 'all', soloGasto: 1 },
+      })
+    },
+    [setMovimientos]
+  )
 }
 
 /** Consulta /api/detalle. `params` usa los nombres de la query; omite vacíos. */
@@ -123,6 +160,7 @@ export const paramsDetalle = (f) => ({
   tg: f.tipos,
   cls: f.clasifs,
   alias: f.aliases,
+  centro: f.centros,
   vista: f.vista,
 })
 

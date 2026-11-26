@@ -14,6 +14,9 @@ Google Sheets / Drive ──(Service Account)──▶ api/*.js (Vercel Function
 - `api/detalle.js` — drill-down: por comprobante, por cuenta o movimiento a movimiento (paginado).
 - `src/pnl/measures.js` — medidas y estado de resultado por área, calculados en el navegador.
 - `src/pnl/*Page(s).jsx` — Utilidad por área (inicio), Resultado por área, Resultado empresa, Ingresos, Egresos, sus detalles y Centros de negocio.
+- La portada compara cada área con el presupuesto y con el mismo período del año anterior; se puede imprimir o guardar en PDF.
+- Las cifras de la portada, de los estados de resultado y de la tabla de centros abren sus movimientos
+  (`linea` en `/api/detalle`); la ventana comprueba que la suma cuadre.
 - Cada pestaña guarda sus propios filtros. El tema claro/oscuro se define con variables CSS en `src/index.css`.
 
 ## Estado de resultado
