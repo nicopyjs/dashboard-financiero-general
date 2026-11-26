@@ -80,7 +80,7 @@ export function MensualChart({ rows, series, acumulado = true }) {
     const label = etiquetaMes(rows)
     let acum = 0
     return rows.map((r) => {
-      const o = { mes: label(r) }
+      const o = { mes: r.etiqueta ?? label(r) }
       series.forEach((s, i) => (o[`s${i}`] = s.get(r)))
       acum += o[`s${series.length - 1}`]
       o.acum = acum

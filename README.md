@@ -17,6 +17,8 @@ Google Sheets / Drive ──(Service Account)──▶ api/*.js (Vercel Function
 - La portada compara cada área con el presupuesto y con el mismo período del año anterior; se puede imprimir o guardar en PDF.
 - Las cifras de la portada, de los estados de resultado y de la tabla de centros abren sus movimientos
   (`linea` en `/api/detalle`); la ventana comprueba que la suma cuadre.
+- Los filtros permiten marcar varios trimestres, cuatrimestres o semestres. En Resultado por área, «Ver por»
+  muestra una columna por período (`src/pnl/periodos.js`), comparable con presupuesto o año anterior.
 - Cada pestaña guarda sus propios filtros. El tema claro/oscuro se define con variables CSS en `src/index.css`.
 
 ## Estado de resultado

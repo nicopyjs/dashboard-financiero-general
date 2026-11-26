@@ -12,6 +12,9 @@ const EMPTY_FILTERS = {
   clasifs: [],
   aliases: [],
   centros: [],
+  // Resultado por área: columnas por período ('' = solo el total) y con qué comparar.
+  desglose: '',
+  comparar: '',
 }
 
 const REFRESH_MS = 10 * 60 * 1000

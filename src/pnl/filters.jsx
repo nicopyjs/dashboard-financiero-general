@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePnl, usePageFilters } from './PnlProvider'
 import { MESES, esAreaNegocio } from './measures'
 import { nombreMeses } from './format'
+import { GRANOS, periodosDe } from './periodos'
 
 /** Desplegable de selección múltiple. Sin selección = todos. */
 export function MultiSelect({ label, allLabel, options, value, onChange, searchable = false }) {
@@ -180,6 +181,42 @@ function PeriodosRapidos({ filters, patch }) {
   )
 }
 
+/** Marca uno o varios trimestres, cuatrimestres o semestres (suman sus meses). */
+function SelectorPeriodos({ filters, patch }) {
+  const alternar = (meses, activo) => {
+    const s = new Set(filters.months)
+    meses.forEach((m) => (activo ? s.delete(m) : s.add(m)))
+    patch({ months: [...s].sort((a, b) => a - b) })
+  }
+  return (
+    <div className="w-full flex flex-wrap items-center gap-x-5 gap-y-2">
+      {GRANOS.filter((g) => g.sigla).map((g) => (
+        <div key={g.id} className="flex items-center gap-1.5" role="group" aria-label={g.label}>
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-txt-secondary">{g.label}</span>
+          {periodosDe(g.largo).map((p) => {
+            const activo = p.meses.every((m) => filters.months.includes(m))
+            return (
+              <button
+                key={p.numero}
+                type="button"
+                title={nombreMeses(p.meses)}
+                aria-pressed={activo}
+                onClick={() => alternar(p.meses, activo)}
+                className={`min-w-[34px] px-2 py-1 rounded-md border text-xs font-medium transition-colors ${
+                  activo ? 'bg-accent-blue border-accent-blue text-white' : 'border-border text-txt-secondary hover:bg-elevated'
+                }`}
+              >
+                {g.sigla}
+                {p.numero}
+              </button>
+            )
+          })}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** Barra de filtros de una pestaña. `fields` elige cuáles se muestran. */
 export function FilterBar({ page, fields, soloAreasNegocio = false }) {
   const { engine } = usePnl()
@@ -277,6 +314,7 @@ export function FilterBar({ page, fields, soloAreasNegocio = false }) {
         </button>
       )}
       {has('month') && <PeriodosRapidos filters={filters} patch={patch} />}
+      {has('month') && <SelectorPeriodos filters={filters} patch={patch} />}
     </div>
   )
 }

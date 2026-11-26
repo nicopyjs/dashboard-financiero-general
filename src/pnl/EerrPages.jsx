@@ -6,6 +6,8 @@ import { MensualChart, COLORS } from './charts'
 import { PanelDetalle } from './tables'
 import { AREAS_NEGOCIO, sumarAreas, esAreaNegocio } from './measures'
 import { clp, pct, notaPrestado } from './format'
+import { GRANOS, columnasPeriodo } from './periodos'
+import { TablaDesglose, Segmentado } from './Desglose'
 
 /** Nota sobre qué presupuesto se usa y qué parte del período cubre. */
 function NotaPresupuesto({ filters, cmpYears }) {
@@ -26,33 +28,58 @@ function NotaPresupuesto({ filters, cmpYears }) {
 const subtitulo = (showPpto, prevYear) =>
   `Haz clic en una cifra para ver sus movimientos.${showPpto || prevYear ? ' Desviación y variación positivas = favorable.' : ''}`
 
+/**
+ * Línea sumada de las áreas elegidas. Una utilidad solo se muestra si el filtro
+ * de tipo o alias no le quita gastos que le corresponden.
+ */
+function lineaVisible(engine, areas, f) {
+  const calcular = (x) => sumarAreas(engine.estado(x).areas, areas)
+  const linea = calcular(f)
+  if (!f.tipos.length && !f.aliases.length) return linea
+  const completo = calcular({ ...f, tipos: [], aliases: [] })
+  const brutaOk = Math.abs(linea.directo - completo.directo) < 1
+  const utilOk = brutaOk && Math.abs(linea.indirecto - completo.indirecto) < 1
+  return {
+    ...linea,
+    bruta: brutaOk ? linea.bruta : null,
+    margenBruto: brutaOk ? linea.margenBruto : null,
+    pBruta: brutaOk ? linea.pBruta : null,
+    utilidad: utilOk ? linea.utilidad : null,
+    margen: utilOk ? linea.margen : null,
+    pUtilidad: utilOk ? linea.pUtilidad : null,
+  }
+}
+
+// Filas del desglose por período (mismo orden que la vista total).
+const FILAS_DESGLOSE = [
+  { key: 'ventas', pKey: 'pVentas', label: 'Ventas netas' },
+  { key: 'directo', pKey: 'pDirecto', label: 'Gasto directo' },
+  { key: 'moDirecta', label: 'Mano de obra directa', indent: 2 },
+  { key: 'materiales', label: 'Materiales', indent: 2 },
+  { key: 'bruta', pKey: 'pBruta', label: 'Utilidad bruta', strong: true },
+  { key: 'margenBruto', label: 'Margen bruto %', pct: true },
+  { key: 'indirecto', pKey: 'pIndirecto', label: 'Gasto indirecto' },
+  { key: 'moIndirecta', label: 'Mano de obra indirecta', indent: 2 },
+  { key: 'utilidad', pKey: 'pUtilidad', label: 'Utilidad del área', strong: true },
+  { key: 'margen', label: 'Margen del área %', pct: true },
+]
+
+const COMPARAR = [
+  { id: '', label: 'Solo real' },
+  { id: 'ppto', label: 'Presupuesto' },
+  { id: 'prev', label: 'Año anterior' },
+]
+
 export function EerrArea() {
   const { engine } = usePnl()
-  const { filters } = usePageFilters('eerr-area')
+  const { filters, patch } = usePageFilters('eerr-area')
   const ver = useVerMovimientos()
   const areas = filters.areas.filter(esAreaNegocio)
   const cmpYears = engine.comparableYears(filters.years)
   const filtroGasto = filters.tipos.length > 0 || filters.aliases.length > 0
 
   const datos = useMemo(() => {
-    const calcular = (f) => sumarAreas(engine.estado(f).areas, areas)
-    const sinFiltroGasto = (f) => ({ ...f, tipos: [], aliases: [] })
-    // Una utilidad solo se muestra si el filtro no le quita gastos que le corresponden.
-    const depurar = (f) => {
-      const linea = calcular(f)
-      const completo = calcular(sinFiltroGasto(f))
-      const brutaOk = Math.abs(linea.directo - completo.directo) < 1
-      const utilOk = brutaOk && Math.abs(linea.indirecto - completo.indirecto) < 1
-      return {
-        ...linea,
-        bruta: brutaOk ? linea.bruta : null,
-        margenBruto: brutaOk ? linea.margenBruto : null,
-        pBruta: brutaOk ? linea.pBruta : null,
-        utilidad: utilOk ? linea.utilidad : null,
-        margen: utilOk ? linea.margen : null,
-        pUtilidad: utilOk ? linea.pUtilidad : null,
-      }
-    }
+    const depurar = (f) => lineaVisible(engine, areas, f)
     const ant = engine.anterior(filters)
     return {
       real: depurar(filters),
@@ -104,6 +131,58 @@ export function EerrArea() {
     fila('Utilidad del área', 'utilidad', 'pUtilidad', { strong: true }),
   ]
 
+  // --- desglose por período: una columna por mes, trimestre, ... y el total
+  const grano = GRANOS.find((g) => g.id === filters.desglose)
+  const periodos = useMemo(
+    () =>
+      columnasPeriodo(filters, filters.desglose, engine.ultimoMes).map((p) => {
+        const f = { ...filters, years: [p.year], months: p.months }
+        const linea = lineaVisible(engine, areas, f)
+        const prevYear = engine.years.includes(p.year - 1) && engine.ultimoMes[p.year - 1] ? p.year - 1 : null
+        const conPpto = engine.pptoYears.includes(p.year)
+        return {
+          ...p,
+          linea,
+          ppto: conPpto ? linea : null,
+          cmp: conPpto ? linea : null,
+          prevYear,
+          prev: prevYear ? lineaVisible(engine, areas, { ...f, years: [prevYear] }) : null,
+        }
+      }),
+    [engine, filters]
+  )
+  const abrirCifra = (periodoTitulo) => (f, valor, year, months) =>
+    ver({
+      titulo: `${f.label} · ${quien} · ${periodoTitulo}`,
+      filtros: { ...filters, years: year ? [year] : filters.years, months: months ?? filters.months, areas: nombres },
+      linea: f.key === 'utilidad' ? 'resultado' : f.key,
+      valor,
+    })
+  const columnasDesglose = grano
+    ? [
+        ...periodos.map((p) => ({ ...p, abrir: abrirCifra(`${p.titulo} (${p.detalle})`) })),
+        {
+          id: 'total',
+          titulo: 'Total',
+          detalle: 'selección',
+          esTotal: true,
+          linea: real,
+          ppto: showPpto ? cmp : null,
+          cmp,
+          prev,
+          prevYear,
+          abrir: abrirCifra('total'),
+        },
+      ]
+    : []
+  // El gráfico sigue el mismo período que la tabla.
+  const filasGrafico = grano
+    ? periodos.map((p) => {
+        const sel = { ventas: p.linea.ventas, directo: p.linea.directo, indirecto: p.linea.indirecto, utilidad: p.linea.utilidad }
+        return { year: p.year, month: p.months[0], etiqueta: p.titulo, sel }
+      })
+    : mensual
+
   const series = [
     { name: 'Ventas netas', color: COLORS.ventas, get: (r) => r.sel.ventas },
     // En positivo para compararlo contra las ventas.
@@ -147,16 +226,45 @@ export function EerrArea() {
       )}
       <NotaPresupuesto filters={filters} cmpYears={cmpYears} />
 
-      <Panel title="Estado de resultado" subtitle={subtitulo(showPpto, prevYear)}>
-        {mensual.length || showPpto ? (
+      <Panel
+        title={grano ? `Estado de resultado por ${grano.label.toLowerCase()}` : 'Estado de resultado'}
+        subtitle={grano ? 'Haz clic en una cifra para ver sus movimientos. Diferencias positivas = favorable.' : subtitulo(showPpto, prevYear)}
+      >
+        <div className="flex flex-wrap items-center gap-4 mb-4">
+          <Segmentado
+            label="Ver por"
+            options={[{ id: '', label: 'Total' }, ...GRANOS]}
+            value={filters.desglose}
+            onChange={(desglose) => patch({ desglose })}
+          />
+          {grano && (
+            <Segmentado label="Comparar con" options={COMPARAR} value={filters.comparar} onChange={(comparar) => patch({ comparar })} />
+          )}
+        </div>
+        {grano?.id === 'anio' && periodos.length === 1 && (
+          <p className="text-txt-secondary text-xs mb-3">Para comparar años, marca más de uno en el filtro «Año».</p>
+        )}
+        {grano && filters.comparar === 'ppto' && (filters.centros.length > 0 || filters.aliases.length > 0) && (
+          <p className="text-accent-amber text-xs mb-3">No hay presupuesto por obra ni por alias.</p>
+        )}
+        {grano ? (
+          periodos.length ? (
+            <TablaDesglose filas={FILAS_DESGLOSE} columnas={columnasDesglose} comparar={filters.comparar} />
+          ) : (
+            <Empty />
+          )
+        ) : mensual.length || showPpto ? (
           <Statement rows={rows} base={real.ventas} showPpto={showPpto} prevYear={prevYear} />
         ) : (
           <Empty />
         )}
       </Panel>
 
-      <Panel title="Resumen mensual" subtitle={utilOk ? 'La línea punteada es la utilidad acumulada' : undefined}>
-        <MensualChart rows={mensual} series={series} acumulado={utilOk} />
+      <Panel
+        title={grano ? `Resumen por ${grano.label.toLowerCase()}` : 'Resumen mensual'}
+        subtitle={utilOk ? 'La línea punteada es la utilidad acumulada' : undefined}
+      >
+        <MensualChart rows={filasGrafico} series={series} acumulado={utilOk} />
       </Panel>
 
       <PanelDetalle

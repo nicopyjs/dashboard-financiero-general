@@ -154,4 +154,17 @@ assert.deepEqual(porObra.anterior({ years: [2025], months: [] }).filters.months,
 assert.equal(porObra.anterior({ years: [2025], months: [1] }).year, 2024)
 assert.equal(porObra.anterior({ years: [2024], months: [] }), null)
 assert.equal(porObra.anterior({ years: [2024, 2025], months: [] }), null)
+// desglose por período
+const { columnasPeriodo } = await import('../src/pnl/periodos.js')
+const um = { 2025: 12, 2026: 11 }
+const tri = columnasPeriodo({ years: [2026], months: [] }, 'trimestre', um)
+assert.deepEqual(tri.map((c) => c.titulo), ['T1 2026', 'T2 2026', 'T3 2026', 'T4 2026'])
+assert.deepEqual(tri[3].months, [10, 11])
+assert.deepEqual(tri.map((c) => c.parcial), [false, false, false, true])
+assert.equal(columnasPeriodo({ years: [2026], months: [] }, 'cuatrimestre', um).length, 3)
+assert.equal(columnasPeriodo({ years: [2026], months: [] }, 'semestre', um).length, 2)
+assert.deepEqual(columnasPeriodo({ years: [], months: [] }, 'anio', um).map((c) => c.titulo), ['2025', '2026'])
+assert.deepEqual(columnasPeriodo({ years: [2026], months: [1, 2, 3, 7, 8, 9] }, 'trimestre', um).map((c) => c.titulo), ['T1 2026', 'T3 2026'])
+assert.equal(columnasPeriodo({ years: [2025, 2026], months: [] }, 'mes', um).length, 23)
+assert.deepEqual(columnasPeriodo({ years: [2026], months: [] }, '', um), [])
 console.log('OK: reglas y medidas')
